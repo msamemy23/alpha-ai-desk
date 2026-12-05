@@ -20,6 +20,14 @@ jobs:
         with:
           version: 10.34.9
       - run: pnpm install --frozen-lockfile
+      - name: Prepare Alpha's packaged Chrome
+        if: runner.os == 'Linux'
+        run: >-
+          node --input-type=module -e "import chromium from '@sparticuz/chromium';
+          import { appendFileSync } from 'node:fs';
+          appendFileSync(process.env.GITHUB_ENV, 'CHROME_PATH=' + await chromium.executablePath() + '\n')"
+      - name: Check that the browser opens a test page
+        run: node --test --test-name-pattern="a page opens in the locked browser" tests/browser-engine.test.mjs
       - run: pnpm exec next typegen
       - run: pnpm exec tsc --noEmit
       - run: pnpm lint

@@ -8,7 +8,7 @@ export const CHROME = [
   process.env.CHROME_PATH,
   ...[process.env.ProgramFiles, process.env['ProgramFiles(x86)']].filter(Boolean).map(root => join(root, 'Google/Chrome/Application/chrome.exe')),
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  '/opt/pw-browsers/chromium-1194/chrome-linux/chrome', '/usr/bin/chromium', '/usr/bin/google-chrome',
+  '/opt/google/chrome/chrome', '/usr/bin/google-chrome', '/opt/pw-browsers/chromium-1194/chrome-linux/chrome', '/usr/bin/chromium',
 ].find(p => p && existsSync(p))
 
 const page = (title, body, head = '') => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>${head}<style>body{font:16px sans-serif;margin:16px}input,button,select,textarea{font:16px sans-serif;padding:8px;margin:4px 0}a{display:inline-block;padding:6px}</style></head><body>${body}</body></html>`
@@ -102,7 +102,7 @@ export function fetchFor(site) {
 
 export function launcher(args, viewport) {
   return puppeteer.launch({
-    executablePath: CHROME, headless: true,
+    executablePath: CHROME, headless: true, pipe: true,
     args: [...args.filter(a => !/headless/.test(a)), '--no-sandbox', '--disable-gpu'],
     defaultViewport: { width: viewport.width, height: viewport.height, isMobile: !!viewport.isMobile, hasTouch: !!viewport.isMobile, deviceScaleFactor: 1 },
   })
