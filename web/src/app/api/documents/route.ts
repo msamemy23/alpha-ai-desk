@@ -32,6 +32,16 @@ export async function POST(req: NextRequest) {
   const db = getServiceClient()
   const now = new Date().toISOString()
 
+  if (action === 'startJob') {
+    const { data: jobId, error } = await db.rpc('start_estimate_job', {
+      p_shop: auth.shopId, p_document: str(input.documentId),
+    })
+    if (error?.code === '22023') return jsonError('Approve this estimate before starting work.', 409)
+    if (error?.code === 'P0002') return jsonError('Estimate not found.', 404)
+    if (error) return jsonError('The repair order could not be opened. Check the database update and try again.', 503)
+    return jsonOk({ ok: true, jobId })
+  }
+
   if (action === 'number') {
     if (!isDocType(input.type)) return jsonError('Choose a document type.', 400)
     const { data, error } = await db.rpc('next_document_number', { p_shop_id: auth.shopId, p_type: input.type })
@@ -120,6 +130,7 @@ export async function POST(req: NextRequest) {
     // The status is part of the filter, so a payment that lands while this save is in flight turns the save away
     // instead of letting it rewrite lines that have just been paid against.
     let write = db.from('documents').update({ ...fields, updated_at: now }).eq('id', documentId).eq('shop_id', auth.shopId)
+    if (typeof input.expectedUpdatedAt === 'string') write = write.eq('updated_at', input.expectedUpdatedAt)
     if (existing.status !== null && existing.status !== undefined) write = write.eq('status', str(existing.status))
     const { data: updated, error } = await write.select('*').maybeSingle()
     if (error) {

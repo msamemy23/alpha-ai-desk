@@ -126,7 +126,7 @@ test('history: the sheet is imported and rendered, and put back is offered only 
 test('history: after a good save of a saved document the server is told what it looked like before; this never blocks the save', () => {
   const save = page.slice(page.indexOf('const save = async'), page.indexOf('/** Send, sign, pay and convert'))
   const logAt = save.indexOf("logHistory({ documentId: editing, kind: 'edited'")
-  const savedAt = save.indexOf('const result = await saveDocumentFields(editing, data)')
+  const savedAt = save.indexOf('const result = await saveDocumentFields(editing, data, form.updated_at)')
   const throwAt = save.indexOf("if (!result.ok) throw new Error(result.error || 'Save failed')")
   assert.ok(savedAt > 0 && throwAt > savedAt && logAt > throwAt, 'logged only after the save succeeded')
   assert.match(save, /void logHistory\(/)

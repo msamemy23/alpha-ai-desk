@@ -50,4 +50,4 @@ export const OWN_PHONE_NOTE =
   'It goes out from your own phone number, not the shop number, and replies come to your phone, not to the Inbox. Alpha does not send it and cannot see whether you did.'
 
 /** The same, for a computer that cannot open Messages. */
-export const NO_MESSAGES_NOTE = 'This computer has no Messages app to open. Copy the text, or open Alpha on your phone and press the button there.'
+export const NO_MESSAGES_NOTE = 'Copy the text, open Google Messages, and choose the customer’s number. Replies appear in Google Messages.'

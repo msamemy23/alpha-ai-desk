@@ -37,7 +37,7 @@ export default function StartPage({
       <section className="card" aria-label="Ask Alpha">
         <h2 className="section-title">Ask Alpha to look this up</h2>
         <p className="mt-1 text-[0.9375rem] text-text-secondary">
-          Say what you need to find, such as a part number or a recall. Alpha opens pages one step at a time and shows you each step.
+          Tell Alpha what to do and which details to bring back. For example, compare brake pads by price and pickup availability. You can watch each page it opens.
           It asks you before it sends or saves anything.
         </p>
         <button type="button" className="btn btn-primary mt-3 w-full sm:w-auto" onClick={onAsk} disabled={!aiEnabled}>

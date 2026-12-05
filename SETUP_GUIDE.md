@@ -1,53 +1,21 @@
-# Alpha AI Desk — Local Install Guide
+# Alpha AI Desk local setup
 
-## Requirements
-- Node.js 18+ → download at https://nodejs.org (choose LTS version)
+Use Node.js 24 and pnpm 10.34.9. From the repository root, the Windows and macOS/Linux start scripts install the locked dependencies and start the web application.
 
----
+Copy web/.env.local.example to web/.env.local in the development checkout. Set the Supabase URL and keys for a development project. Use test credentials for optional providers. Keep the service role key on the server.
 
-## Run Locally (Windows)
+For an existing database, compare its migration ledger and actual catalog with web/supabase/migrations/README.md before applying pending migrations. The legacy schema.sql alone does not reproduce the current application. For a new staging environment, restore an approved schema-only baseline, apply outstanding migrations once, and populate it with synthetic shop data.
 
-1. Double-click **START_WINDOWS.bat**
-2. Wait for it to install (first time only takes ~1 min)
-3. Open your browser to: http://localhost:3000 ✅
+Run the test suite from web with pnpm test, followed by pnpm lint and pnpm build. The verification workflow repeats these checks on Windows and Linux.
 
----
+## Full Chrome in the Browser screen
 
-## Run Locally (Mac / Linux)
+The existing `/browser` route embeds an authenticated Kasm Workspaces Chrome session. Staff use Chrome inside Alpha to visit sites, upload application files, manage tabs and use the password manager. Ask Alpha still uses the public-page lookup engine. Selecting a source in Ask Alpha or choosing **Continue in full browser** opens that URL in the embedded workspace.
 
-1. Open Terminal in this folder
-2. Run: `./start_mac_linux.sh`
-3. Open your browser to: http://localhost:3000 ✅
+Configure a Chrome workspace on the shop's trusted Kasm server with **Require Authentication**, individual staff accounts, **Persistent Profile Path** per user, **Allow Resume**, and **Allow Dynamic Kasm URL Parameter**. Configure Chrome's password-manager policy and an encrypted persistent volume. Verify the keyring and the password save prompt survive a session restart using a synthetic website login. Configure the workspace's egress and browsing policies for the shop. Kasm controls manual browsing, downloads, transfers and profile isolation.
 
----
+Set `ALPHA_BROWSER_WORKSPACE_ORIGIN` to the workspace HTTPS origin, `ALPHA_BROWSER_CAST_KEY` to its authenticated casting URL key and `ALPHA_BROWSER_SHOP_ID` to the intended shop UUID in the web deployment. Keep Kasm's session in the current frame. Set the workspace server's framing policy to allow the actual Alpha origin. Prefer sibling domains for Alpha and Kasm so browser cookie restrictions permit the workspace login. Alpha loads the workspace as the default Browser view for eligible staff after their settings load. The unsupplied host leaves the existing page reader and Ask Alpha available. No shared anonymous cast should be used for a persistent staff profile.
 
-## Your Keys (already pre-loaded in web/.env.local)
+Before enabling production, verify two staff profiles cannot access each other's saved logins. Use a test account to exercise application entry, uploads/downloads, a restart, returning from Ask Alpha to the same tab, and the full-screen controls.
 
-| Variable | Purpose |
-|---|---|
-| TELNYX_API_KEY | SMS/calling via Telnyx |
-| TELNYX_PHONE_NUMBER | Your shop number (+17136636979) |
-| TELNYX_MESSAGING_PROFILE_ID | Telnyx messaging profile |
-| SUPABASE_URL + KEYS | Database (Supabase) |
-| RESEND_API_KEY | Email sending |
-| FROM_EMAIL | service@alphainternationalauto.com |
-| OPENROUTER_API_KEY | AI features |
-
-All keys are pre-filled in `web/.env.local`. Do NOT share this file.
-
----
-
-## Database Setup (one-time, if starting fresh)
-
-1. Go to: https://supabase.com/dashboard/project/fztnsqrhjesqcnsszqdb/editor
-2. Click "New query"
-3. Open `supabase/schema.sql` → copy all → paste → Run
-4. Should say: "Success. No rows returned" ✅
-
----
-
-## Security Notes
-
-- Never upload `web/.env.local` to GitHub (it's blocked by .gitignore)
-- Your live production site is already running at: https://alpha-ai-desk.vercel.app
-
+[Kasm authenticated casting](https://www.kasmweb.com/docs/latest/guide/casting.html) · [Embedding and cookie setup](https://www.kasmweb.com/docs/latest/how_to/embed_kasm_in_iframe.html)

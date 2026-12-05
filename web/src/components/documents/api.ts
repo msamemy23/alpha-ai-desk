@@ -122,7 +122,8 @@ export const createDocument = (data: Record<string, unknown>) => api<{ document?
 export const convertEstimate = (documentId: string) => api<{ docNumber?: string }>('/api/documents', { method: 'POST', body: { action: 'convert', documentId } })
 export const postPayment = (body: { documentId: string; amount: number; method: string; note: string; idempotencyKey: string }) =>
   api<{ result?: { amount_paid?: number; status?: string; balance_due?: number; total?: number } | null }>('/api/documents', { method: 'POST', body: { action: 'payment', ...body } })
-export const saveDocumentFields = (id: string, data: Record<string, unknown>) => api<{ document?: Record<string, unknown> }>('/api/documents', { method: 'POST', body: { action: 'update', documentId: id, data } })
+export const saveDocumentFields = (id: string, data: Record<string, unknown>, expectedUpdatedAt?: string) => api<{ document?: Record<string, unknown> }>('/api/documents', { method: 'POST', body: { action: 'update', documentId: id, expectedUpdatedAt, data } })
+export const startEstimateJob = (id: string) => api<{ jobId: string }>('/api/documents', { method: 'POST', body: { action: 'startJob', documentId: id } })
 
 /* ───────── sending ───────── */
 

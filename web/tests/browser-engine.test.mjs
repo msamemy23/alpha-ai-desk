@@ -54,7 +54,7 @@ test.beforeEach(() => { site.seen.requests.length = 0; site.seen.posts.length = 
 test('a page opens in the locked browser and comes back as a picture, readable text and numbered controls', { skip }, async () => {
   const { deps } = setup()
   const out = await runLive(base('http://shop.test/', { viewport: 'phone' }), deps)
-  assert.equal(out.status, 'ok')
+  assert.equal(out.status, 'ok', out.status === 'error' ? out.code + ': ' + out.message : undefined)
   const s = out.snapshot
   assert.equal(s.title, 'Parts counter')
   assert.equal(s.host, 'shop.test')

@@ -182,6 +182,20 @@ function InboxScreen() {
     } catch { /* names fall back to phone numbers */ }
   }, [])
 
+  const [syncingRecordings, setSyncingRecordings] = useState(false)
+  const syncRecordings = async () => {
+    setSyncingRecordings(true)
+    try {
+      const response = await fetch('/api/telnyx/sync-calls?action=sync-recordings', { method: 'POST', headers: await getAuthJsonHeaders() })
+      const result = await response.json()
+      if (!response.ok || result.success !== true) throw new Error('Could not sync recordings.')
+      await loadCalls()
+      setNotice('Recording sync completed.')
+    } catch {
+      setNotice('Recording sync failed. Try again.')
+    } finally { setSyncingRecordings(false) }
+  }
+
   const retry = useCallback(() => { loadCalls(); loadMessages() }, [loadCalls, loadMessages])
 
   useEffect(() => {
@@ -200,15 +214,6 @@ function InboxScreen() {
     }
     loadShopPhone().catch(() => {})
     Promise.all([loadCalls(), loadMessages(), loadContacts()]).finally(() => { if (!disposed) setLoading(false) })
-
-    // Background sync: pull the latest Telnyx recordings into call_history (fire and forget).
-    const syncRecordings = async () => {
-      try {
-        const response = await fetch('/api/telnyx/sync-calls?action=sync-recordings', { method: 'POST', headers: await getAuthJsonHeaders() })
-        if (response.ok) setTimeout(loadCalls, 5000)
-      } catch {}
-    }
-    syncRecordings()
 
     // Poll every 10 seconds as a safety net.
     pollRef.current = setInterval(() => { loadCalls(); loadMessages() }, 10000)
@@ -514,6 +519,7 @@ function InboxScreen() {
             <p className="page-subtitle truncate">{shopPhone ? `Texts and calls on ${phonePretty(shopPhone)}` : 'Texts and calls with your customers'}</p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.dispatchEvent(new Event('phone:listen'))}>Connect desk phone</button>
             <button type="button" className="btn-icon shrink-0" onClick={() => void alerts.toggle()} aria-pressed={alerts.on} aria-label={alerts.on ? 'New text alerts are on. Turn them off' : 'New text alerts are off. Turn them on'} title={alerts.on ? 'Alerts on' : 'Alerts off'}>
               <Icon name="bell" className={`h-5 w-5 ${alerts.on ? 'text-blue' : 'text-text-muted'}`} />
             </button>
@@ -521,6 +527,7 @@ function InboxScreen() {
               <Icon name="sparkle" className="h-5 w-5" /><span className="hidden sm:inline">Assistant</span>
               {assistantBadge > 0 && <span className="num rounded-full bg-red/[0.14] px-2 text-[0.8125rem] font-bold leading-5 text-red" aria-hidden="true">{assistantBadge}</span>}
             </Link>
+            <button type="button" className="btn btn-secondary" onClick={syncRecordings} disabled={syncingRecordings}>{syncingRecordings ? 'Syncing…' : 'Sync recordings'}</button>
             <button type="button" className="btn btn-secondary w-11 px-0 sm:w-auto sm:px-4" onClick={() => setDialOpen(true)} aria-label="Call a number">
               <Icon name="phone" className="h-5 w-5" /><span className="hidden sm:inline">Call a number</span>
             </button>

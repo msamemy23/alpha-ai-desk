@@ -11,6 +11,8 @@ Flow:
 
 import asyncio
 import base64
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 import hmac
 import json
 import logging
@@ -87,7 +89,7 @@ async def initiate_voice_call(request: Request):
         e164 = f"+{digits}"
 
     webhook_url = f"{PUBLIC_URL}/webhook/telnyx"
-    log.info(f"Placing AI call to {e164}, task={task}, webhook={webhook_url}")
+    log.info("Placing AI call")
 
     payload = {
         "connection_id": TELNYX_CONN_ID,
@@ -114,7 +116,7 @@ async def initiate_voice_call(request: Request):
             data = await resp.json()
             if not resp.ok:
                 err = data.get("errors", [{}])[0].get("detail", json.dumps(data))
-                log.error(f"Telnyx call failed: {err}")
+                log.error("Telnyx call failed")
                 return JSONResponse({"ok": False, "error": err}, status_code=500)
 
             call_id = data["data"]["call_control_id"]
@@ -137,13 +139,7 @@ async def initiate_voice_call(request: Request):
 # ─── CALL SUMMARY ──────────────────────────────────────────────────────────────
 @app.get("/api/call-summary/{call_id}", dependencies=[Depends(require_secret)])
 async def get_call_summary(call_id: str):
-    state = active_calls.get(call_id)
-    if not state:
-        # Search by prefix (Telnyx sometimes shortens IDs in webhooks)
-        for cid, s in active_calls.items():
-            if cid.startswith(call_id[:20]):
-                state = s
-                break
+    state = _find_call(call_id)
     if not state:
         return JSONResponse({"ok": False, "error": "Call not found"}, status_code=404)
     return JSONResponse({
@@ -158,7 +154,20 @@ async def get_call_summary(call_id: str):
 # ─── TELNYX WEBHOOK ────────────────────────────────────────────────────────────
 @app.post("/webhook/telnyx")
 async def telnyx_webhook(request: Request):
-    body = await request.json()
+    raw = await request.body()
+    key = os.environ.get("TELNYX_PUBLIC_KEY", "").strip()
+    if not key:
+        raise HTTPException(status_code=503, detail="Voice verification is not configured")
+    try:
+        timestamp = request.headers.get("telnyx-timestamp", "")
+        if abs(time.time() - int(timestamp)) > 300:
+            raise ValueError("timestamp")
+        signature = base64.b64decode(request.headers.get("telnyx-signature-ed25519", ""), validate=True)
+        key_bytes = bytes.fromhex(key) if len(key) == 64 else base64.b64decode(key, validate=True)
+        Ed25519PublicKey.from_public_bytes(key_bytes).verify(signature, timestamp.encode() + b"|" + raw)
+    except (ValueError, InvalidSignature):
+        raise HTTPException(status_code=401, detail="Invalid voice event")
+    body = json.loads(raw)
     event_type = body.get("data", {}).get("event_type", "")
     payload    = body.get("data", {}).get("payload", {})
     call_id    = payload.get("call_control_id", "")
@@ -192,7 +201,7 @@ async def telnyx_webhook(request: Request):
             is_final = td.get("is_final", False)
 
             if text and is_final and not state.get("processing"):
-                log.info(f"Human said: '{text}'")
+                log.info("Human said")
                 state["transcript"].append({"speaker": "customer", "text": text})
                 asyncio.create_task(_process_speech(call_id, state, text))
 
@@ -218,13 +227,16 @@ async def telnyx_webhook(request: Request):
 # ─── HELPERS ───────────────────────────────────────────────────────────────────
 
 def _find_call(call_id: str) -> dict | None:
-    """Find call state by ID or prefix."""
+    """Resolve an exact ID or a unique truncated ID of at least 20 characters."""
+    if not isinstance(call_id, str) or not call_id:
+        return None
     if call_id in active_calls:
         return active_calls[call_id]
-    for cid, s in active_calls.items():
-        if cid.startswith(call_id[:20]) or call_id.startswith(cid[:20]):
-            return s
-    return None
+    if len(call_id) < 20:
+        return None
+    matches = [state for stored_id, state in active_calls.items() if stored_id.startswith(call_id)]
+    return matches[0] if len(matches) == 1 else None
+
 
 
 async def _start_transcription(call_id: str):
@@ -246,8 +258,7 @@ async def _start_transcription(call_id: str):
             if resp.ok:
                 log.info(f"Transcription started for {call_id[:30]}")
             else:
-                body = await resp.text()
-                log.warning(f"Transcription start failed: {resp.status} {body[:200]}")
+                log.warning("Transcription start failed")
 
 
 async def _send_greeting(call_id: str, state: dict):
@@ -274,7 +285,7 @@ Just the greeting text only, nothing else."""
     if not greeting:
         greeting = "Hi there, this is calling from Alpha International Auto Center. How are you today?"
 
-    log.info(f"Greeting: {greeting}")
+    log.info("Greeting")
     state["transcript"].append({"speaker": "ai", "text": greeting})
     state["conversation"].append({"role": "assistant", "content": greeting})
     await _speak(call_id, greeting)
@@ -286,7 +297,7 @@ async def _process_speech(call_id: str, state: dict, user_text: str):
     try:
         ai_text = await _get_ai_response(user_text, state)
         if ai_text:
-            log.info(f"AI response: {ai_text}")
+            log.info("AI response")
             state["transcript"].append({"speaker": "ai", "text": ai_text})
             state["conversation"].append({"role": "assistant", "content": ai_text})
             await _speak(call_id, ai_text)
@@ -320,10 +331,9 @@ async def _speak(call_id: str, text: str):
             }
         ) as resp:
             if resp.ok:
-                log.info(f"Speak command sent: '{clean[:60]}...'")
+                log.info("Speak command sent")
             else:
-                body = await resp.text()
-                log.warning(f"Speak failed: {resp.status} {body[:200]}")
+                log.warning("Speak failed")
 
 
 async def _get_ai_response(user_text: str, state: dict) -> str:
@@ -369,7 +379,7 @@ async def _get_ai_text(prompt: str | None, messages: list = None, max_tokens: in
                 data = await resp.json()
                 return data.get("choices", [{}])[0].get("message", {}).get("content", "").strip()
     except Exception as e:
-        log.error(f"AI error: {e}")
+        log.error("AI error")
         return ""
 
 

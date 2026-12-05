@@ -46,7 +46,7 @@ function sqlTotal(doc) {
 }
 
 test('the money math file has not changed', () => {
-  const hash = createHash('sha256').update(readFileSync(new URL('../src/lib/document-money.ts', import.meta.url))).digest('hex')
+  const hash = createHash('sha256').update(readFileSync(new URL('../src/lib/document-money.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n')).digest('hex')
   // If this fails, document-money.ts was edited. Totals on stored documents depend on every line of it.
   // Do not update this value without proving old documents still total the same (the tests below). Last update: a missing tax rate now totals as 0 instead of 8.25 (production has no stored document without a rate) and buildPaymentSchedule was added.
   assert.equal(hash, 'aeb1ea9bb3719d0b152057489a950d12d374d8e1195354f98c3c1eb9433c37cc')

@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import Icon from '@/components/Icon'
+import Link from 'next/link'
 import { normalizePhoneE164 } from '@/lib/shop-form'
 import { Group, TextField, useSettings } from './fields'
 import { StatusLine } from './shared'
@@ -25,16 +26,21 @@ export default function CommsSection() {
   }
 
   const loaded = 'telnyx_api_key_configured' in settings
-  const textsReady = settings.telnyx_api_key_configured === true && Boolean(String(settings.telnyx_phone_number || '').trim())
+  const telnyxTexts = loaded && (!settings.sms_channel || settings.sms_channel === 'telnyx')
+  const hasDeskCredential = Boolean(String(settings.webrtc_credential_id || '').trim())
   const emailReady = settings.resend_api_key_configured === true && Boolean(String(settings.from_email || '').trim())
 
   return (
     <div className="space-y-4">
-      <Group title="Texts and calls (Telnyx)" description="Telnyx is the phone service that sends your texts and places your calls. After you buy a Telnyx number, paste its details here.">
-        {loaded && (textsReady
-          ? <StatusLine lamp="green">Texts are set up</StatusLine>
-          : <StatusLine lamp="amber">Texts are not set up yet. Add the key and number below, then save.</StatusLine>)}
-        <div>
+      <Group title="Phone calls (Telnyx)" description="Use Ask Alpha to place an AI call. To answer a call yourself, connect the desk phone in the Inbox.">
+        <div className="flex flex-wrap gap-2">
+          <Link href="/ai" className="btn btn-secondary">Open Ask Alpha for an AI call</Link>
+          <Link href="/messages" className="btn btn-secondary">Open desk phone in Inbox</Link>
+        </div>
+        {loaded && <StatusLine lamp={hasDeskCredential ? 'blue' : 'amber'}>
+          {hasDeskCredential ? 'Desk credential entered. Connect in the Inbox to listen for incoming calls.' : 'To receive calls in this browser, enter the desk credential used by your existing Telnyx route.'}
+        </StatusLine>}
+        {telnyxTexts && <div>
           <span id="set-webhook-label" className="form-label">Text webhook address</span>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
             <p
@@ -52,7 +58,7 @@ export default function CommsSection() {
             </button>
           </div>
           <p id="set-webhook-hint" className="form-hint !text-text-secondary">In Telnyx, paste this into your messaging profile as the webhook address so incoming texts reach Alpha Desk.</p>
-        </div>
+        </div>}
         <div>
           <span id="set-call-webhook-label" className="form-label">Call webhook address</span>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
@@ -74,9 +80,11 @@ export default function CommsSection() {
         </div>
         <TextField k="telnyx_api_key" label="Telnyx API key" type="password" mono secret placeholder="KEY01..." hint="From the API Keys page in your Telnyx account." />
         <TextField k="telnyx_phone_number" label="Your Telnyx phone number" type="text" inputMode="tel" autoComplete="off" placeholder="+17135550000" normalize={normalizePhoneE164} hint="Include the country code, like +1. A 10-digit US number gets the +1 added." />
-        <TextField k="telnyx_connection_id" label="Telnyx connection ID" mono placeholder="Connection ID" hint="Needed for calls. In Telnyx, copy the ID of the voice connection your number uses." />
+        <TextField k="telnyx_connection_id" label="Telnyx connection ID" mono placeholder="Connection ID" hint="Use the outbound Call Control application ID. Alpha can look it up when the number is assigned directly to that application." />
+        <TextField k="webrtc_connection_id" label="Desk SIP connection ID" mono placeholder="Credential connection ID" hint="The Telnyx credential connection used by the desk phone." />
+        <TextField k="webrtc_credential_id" label="Desk telephony credential ID" mono placeholder="Telephony credential ID" hint="Use the credential that receives calls on your existing Telnyx route. Keep the shop’s voicemail and forwarding rules in Telnyx." />
         <TextField k="telnyx_outbound_voice_profile_id" label="Outbound voice profile ID (optional)" mono placeholder="Profile ID" hint="Leave blank when your Telnyx account has one default outbound profile. It is found automatically." />
-        <TextField k="telnyx_messaging_profile_id" label="Messaging profile ID (optional)" mono placeholder="Profile ID" hint="Only needed when your Telnyx account has more than one messaging profile." />
+        {telnyxTexts && <TextField k="telnyx_messaging_profile_id" label="Messaging profile ID (optional)" mono placeholder="Profile ID" hint="Only needed when your Telnyx account has more than one messaging profile." />}
       </Group>
 
       <PhoneTextCard />
@@ -89,7 +97,7 @@ export default function CommsSection() {
         <TextField k="from_email" label="From email" type="email" inputMode="email" placeholder="service@yourdomain.com" hint="Emails to customers are sent from this address. It must be on the domain you added in Resend." />
       </Group>
 
-      <RegistrationCard />
+      {telnyxTexts && <RegistrationCard />}
     </div>
   )
 }

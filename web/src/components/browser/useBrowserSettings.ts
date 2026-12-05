@@ -40,6 +40,7 @@ export function useBrowserSettings(): SettingsApi {
         setError('')
         setStatus('ready')
       } else if (!r.aborted) {
+        if (r.failure.status === 401 || r.failure.status === 403) setPayload(null)
         setError(r.failure.message)
         setStatus('error')
       }

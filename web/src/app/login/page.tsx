@@ -153,6 +153,7 @@ export default function LoginPage() {
         }
 
         window.localStorage.setItem(LAST_EMAIL_KEY, cleanEmail)
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- reload the shell with the newly established session cookie
         window.location.assign('/dashboard')
         return
       }
@@ -177,6 +178,7 @@ export default function LoginPage() {
         }
 
         window.localStorage.setItem(LAST_EMAIL_KEY, cleanEmail)
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- reload the shell with the newly established session cookie
         window.location.assign('/onboarding')
         return
       }

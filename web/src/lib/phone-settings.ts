@@ -38,9 +38,9 @@ export function phoneUpdates(body: Record<string, unknown>, current: Record<stri
 
   if (has('sms_channel')) {
     const v = body.sms_channel
-    if (v === 'telnyx' || v === 'phone') updates.sms_channel = v
+    if (v === 'telnyx' || v === 'phone' || v === 'manual') updates.sms_channel = v
     else if (v === '' || v === null) updates.sms_channel = null
-    else return { ok: false, error: 'sms_channel must be telnyx or phone' }
+    else return { ok: false, error: 'sms_channel must be manual, telnyx or phone' }
   }
   if (has('phone_gateway')) {
     const v = body.phone_gateway

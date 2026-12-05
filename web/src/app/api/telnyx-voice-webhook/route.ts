@@ -69,7 +69,7 @@ async function dbUpsert(callId: string, data: Record<string, unknown>, shopId: s
       headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
     })
-    if (!r.ok) console.error('[dbUpsert] Supabase update error:', r.status, await r.text().catch(() => ''))
+    if (!r.ok) console.error('[dbUpsert] Supabase update error:', r.status)
     return r.ok
   }
   const r = await fetch(`${SUPABASE_URL}/rest/v1/ai_calls`, {
@@ -77,7 +77,7 @@ async function dbUpsert(callId: string, data: Record<string, unknown>, shopId: s
     headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ id: callId, shop_id: shopId, ...data }),
   })
-  if (!r.ok) console.error('[dbUpsert] Supabase insert error:', r.status, await r.text().catch(() => ''))
+  if (!r.ok) console.error('[dbUpsert] Supabase insert error:', r.status)
   return r.ok
 }
 
@@ -88,7 +88,7 @@ async function dbPatch(callId: string, patch: Record<string, unknown>, shopId: s
     headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(patch),
   })
-  if (!r.ok) console.error('[dbPatch] Supabase error:', r.status, await r.text().catch(() => ''))
+  if (!r.ok) console.error('[dbPatch] Supabase error:', r.status)
   return r.ok
 }
 // ── Telnyx helpers ──
@@ -110,7 +110,6 @@ async function speak(callId: string, text: string, shopId: string, apiKey: strin
     console.log('[speak] primary voice failed, trying fallback')
     await telnyxPost(`/calls/${callId}/actions/speak`, { payload: clean, payload_type: 'text', voice: VOICE_FB }, apiKey)
   }
-  console.log(`[speak] sent TTS: "${clean.slice(0, 80)}..."`)
 }
 
 // ── AI text cleaner (strips markdown, stage directions, thinking tags) ──
@@ -193,7 +192,6 @@ async function handleAnswered(callId: string, task: string, shopId: string, sett
   try {
     const upsert = (data: Record<string, unknown>) => dbUpsert(callId, data, shopId)
     const say = (text: string) => speak(callId, text, shopId, String(settings.telnyx_api_key || ''))
-    console.log(`[handleAnswered] START callId=${callId.slice(0, 25)} task="${task.slice(0, 80)}"`)
     const isServiceCall = /oil.?change|brake|transmission|engine|state inspection/i.test(task) &&
       !/calling.*hotline|calling.*chatgpt|have a conversation|test.*call/i.test(task)
     const isPersonalCall = !task || task.trim() === '' || task === 'personal call'
@@ -261,23 +259,19 @@ async function handleTranscription(callId: string, text: string, isFinal: boolea
   try {
     const getState = () => dbGet(callId, shopId)
     const say = (text: string) => speak(callId, text, shopId, String(settings.telnyx_api_key || ''))
-    console.log(`[handleTranscription] text="${text}" isFinal=${isFinal}`)
 
     // Only process final transcriptions for AI reply
     if (!isFinal) {
-      console.log('[VOICE DEBUG] Dropped: not final transcription', { callId: callId.slice(0, 20), text })
       return
     }
 
     // Ignore very short utterances (noise, "uh", etc.)
     if (text.length < 3) {
-      console.log('[VOICE DEBUG] Dropped: text too short', { callId: callId.slice(0, 20), text })
       return
     }
 
     const state = await getState()
     if (!state) {
-      console.log('[VOICE DEBUG] Dropped: no state found in DB', { callId: callId.slice(0, 20) })
       return
     }
 
@@ -285,7 +279,6 @@ async function handleTranscription(callId: string, text: string, isFinal: boolea
     // The greeting TTS gets picked up by 'both' tracks as a transcription echo
     const greetingSentAt = state.greeting_sent_at as number | undefined
     if (greetingSentAt && Date.now() - greetingSentAt < 5000) {
-      console.log('[VOICE DEBUG] Dropped: greeting cooldown (within 5s of greeting)', { callId: callId.slice(0, 20), text: text.slice(0, 50), elapsed: Date.now() - greetingSentAt })
       return
     }
 
@@ -302,7 +295,6 @@ async function handleTranscription(callId: string, text: string, isFinal: boolea
       if (aiText.length < 10) continue
       // Check if the incoming text is a substring of any AI utterance or vice versa
       if (aiText.includes(incoming) || incoming.includes(aiText.slice(0, 50))) {
-        console.log('[VOICE DEBUG] Dropped: echo filter (matches AI text)', { callId: callId.slice(0, 20), text: text.slice(0, 50), matchedAi: aiText.slice(0, 50) })
         return
       }
       // Also check similarity — if >60% of words match, it's likely echo
@@ -312,7 +304,6 @@ async function handleTranscription(callId: string, text: string, isFinal: boolea
         const matchCount = inWords.filter(w => aiWords.has(w)).length
         const matchRatio = matchCount / inWords.length
         if (matchRatio > 0.6) {
-          console.log('[VOICE DEBUG] Dropped: echo filter (word similarity)', { callId: callId.slice(0, 20), text: text.slice(0, 50), matchRatio: matchRatio.toFixed(2) })
           return
         }
       }
@@ -331,12 +322,10 @@ async function handleTranscription(callId: string, text: string, isFinal: boolea
 
     // Check processing flag — use state already in memory (avoids extra DB round trip)
     if (state?.processing) {
-      console.log('[VOICE DEBUG] Dropped: processing=true', { callId: callId.slice(0, 20), text, processing: state.processing })
       return
     }
 
     // Lock immediately
-    console.log(`[handleTranscription] PROCESSING: "${text}"`)
     await patch({ processing: true })
 
     const transcript: Array<{ speaker: string; text: string }> = Array.isArray(state.transcript) ? [...state.transcript] : []
@@ -411,7 +400,6 @@ RULES:
     const reply = await aiChat(messages, 60, settings)
 
     if (reply) {
-      console.log(`[handleTranscription] AI replied: "${reply.slice(0, 80)}"`)
       transcript.push({ speaker: 'ai', text: reply })
       conversation.push({ role: 'assistant', content: reply })
       const newObjCount = isSoftNo ? objectionCount + 1 : objectionCount
@@ -475,7 +463,6 @@ export async function POST(req: NextRequest) {
 
   // call.initiated — create DB row early so state exists when other events arrive
   if (eventType === 'call.initiated') {
-    console.log(`[webhook] call.initiated — creating DB row, task="${task.slice(0, 50)}"`)
     waitUntil(dbUpsert(callId, { task, status: 'calling', greeted: false, processing: false, is_speaking: false, script_stage: 0, objection_count: 0, started_at: Date.now(), last_ai_text: '' }, shopId))
     return NextResponse.json('OK')
   }
@@ -496,7 +483,6 @@ export async function POST(req: NextRequest) {
     const td = payload?.transcription_data as Record<string, unknown>
     const text = (td?.transcript as string || '').trim().slice(0, 2000)
     const isFinal = td?.is_final as boolean
-    console.log(`[webhook] transcription: final=${isFinal} text="${text?.slice(0, 50)}"`)
     if (text) { waitUntil(handleTranscription(callId, text, isFinal, shopId, settings)) }
     return NextResponse.json('OK')
   }

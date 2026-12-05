@@ -1,3 +1,4 @@
+import { workspaceOrigin } from './browser/workspace.ts'
 import { cleanPath } from './client-errors.ts'
 
 /**
@@ -50,7 +51,7 @@ export function buildCsp(opts: { databaseUrl?: unknown; development?: boolean } 
     ['media-src', ["'self'", 'blob:', 'data:', 'https:']],
     ['font-src', ["'self'", 'data:']],
     ['connect-src', connect],
-    ['frame-src', ["'self'", ...VIDEO_FRAMES]],
+    ['frame-src', ["'self'", ...VIDEO_FRAMES, ...[workspaceOrigin(process.env.ALPHA_BROWSER_WORKSPACE_ORIGIN)].filter((o): o is string => !!o)]],
     ['worker-src', ["'self'", 'blob:']],
     ['manifest-src', ["'self'"]],
     ['object-src', ["'none'"]],

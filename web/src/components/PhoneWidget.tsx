@@ -1,29 +1,7 @@
 'use client'
-
-/**
- * PhoneWidget — Browser WebRTC Softphone (v4.2)
- *
- * Call logic is unchanged from v4.1:
- * - Widget appears IMMEDIATELY on call trigger (no waiting for token)
- * - Phone numbers normalized to E.164 (+1XXXXXXXXXX) so calls actually ring
- * - Error state shown if token fetch fails instead of silent dismiss
- *
- * v4.2 is a restyle only: design tokens, status lamps with words, big
- * Mute / Hang up buttons, and a position that clears the phone tab bar.
- */
-
-import React, {
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-} from 'react'
-import {
-  TelnyxRTCProvider,
-  TelnyxRTCContext,
-  useNotification,
-  useCallbacks,
-} from '@telnyx/react-client'
+import { useEffect, useRef, useState } from 'react'
+import type { TelnyxRTC } from '@telnyx/webrtc'
+import { deskNotification, type DeskCall, type DeskState } from '@/lib/desk-phone'
 import Icon from '@/components/Icon'
 
 type CallStatus = 'connecting' | 'calling' | 'active' | 'ended' | 'error'
@@ -63,105 +41,6 @@ function toE164(raw: string): string {
 function prettyNumber(raw: string): string {
   const m = raw.match(/^\+1(\d{3})(\d{3})(\d{4})$/)
   return m ? `(${m[1]}) ${m[2]}-${m[3]}` : raw
-}
-
-function RemoteAudio() {
-  const notification = useNotification()
-  const activeCall = (notification?.call) as any
-  const audioRef = useRef<HTMLAudioElement>(null)
-
-  useEffect(() => {
-    try {
-      if (audioRef.current && activeCall?.remoteStream) {
-        audioRef.current.srcObject = activeCall.remoteStream
-      }
-    } catch (err) {
-      console.error('[PhoneWidget] RemoteAudio error:', err)
-    }
-  }, [activeCall?.remoteStream])
-
-  return <audio ref={audioRef} autoPlay playsInline style={{ display: 'none' }} />
-}
-
-function PhoneWidgetInner({ number, name, callerNumber, callerName, onClose }: { number: string; name?: string; callerNumber: string; callerName?: string; onClose: () => void }) {
-  const client       = useContext(TelnyxRTCContext) as any
-  const notification = useNotification()
-  const activeCall   = (notification?.call) as any
-
-  const [status,  setStatus]  = useState<CallStatus>('connecting')
-  const [elapsed, setElapsed] = useState(0)
-  const [isMuted, setIsMuted] = useState(false)
-  const callMadeRef = useRef(false)
-
-  useCallbacks({
-    onReady: () => {
-      if (callMadeRef.current) return
-      callMadeRef.current = true
-      try {
-        client?.newCall({
-          destinationNumber: number,
-          callerNumber,
-          callerName: callerName || 'AI Call',
-        })
-        setStatus('calling')
-      } catch (err) {
-        console.error('[PhoneWidget] newCall error:', err)
-        setStatus('error')
-      }
-    },
-    onError:       (e: unknown) => { console.error('[PhoneWidget] error:', e);       setStatus('error') },
-    onSocketError: (e: unknown) => { console.error('[PhoneWidget] socket error:', e); setStatus('error') },
-  })
-
-  useEffect(() => {
-    try {
-      if (!activeCall) return
-      const state: string = activeCall.state ?? ''
-      if (state === 'active') {
-        setStatus('active')
-      } else if (['hangup','destroy','done','purge'].includes(state)) {
-        setStatus('ended')
-        setTimeout(onClose, 1500)
-      }
-    } catch (err) {
-      console.error('[PhoneWidget] state error:', err)
-    }
-  }, [activeCall?.state])
-
-  useEffect(() => {
-    if (status !== 'active') return
-    const id = setInterval(() => setElapsed(s => s + 1), 1000)
-    return () => clearInterval(id)
-  }, [status])
-
-  const fmt = (s: number) =>
-    `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
-
-  const handleMute = () => {
-    try {
-      isMuted ? activeCall?.unmuteAudio() : activeCall?.muteAudio()
-      setIsMuted(m => !m)
-    } catch (err) { console.error('[PhoneWidget] mute error:', err) }
-  }
-
-  const handleHangup = () => {
-    try { activeCall?.hangup() } catch (err) { console.error('[PhoneWidget] hangup error:', err) }
-    setStatus('ended')
-    setTimeout(onClose, 1200)
-  }
-
-  return (
-    <CallPanel
-      status={status}
-      timer={status === 'active' ? fmt(elapsed) : undefined}
-      muted={isMuted && status === 'active'}
-      number={number}
-      name={name}
-      onMute={handleMute}
-      onHangup={handleHangup}
-      onDismiss={onClose}
-    />
-  )
 }
 
 /**
@@ -239,83 +118,154 @@ export function CallPanel({
 }
 
 export default function PhoneWidget() {
-  const [token,       setToken]       = useState<string | null>(null)
-  const [callDetails, setCallDetails] = useState<PhoneCallDetail | null>(null)
-  const [visible,     setVisible]     = useState(false)
-  const [tokenError,  setTokenError]  = useState(false)
-  const [callerNumber, setCallerNumber] = useState('')
-  const [callerName, setCallerName] = useState('')
+  const [state, setState] = useState<DeskState | null>(null)
+  const [number, setNumber] = useState('')
+  const [name, setName] = useState('')
+  const [detail, setDetail] = useState('')
+  const [muted, setMuted] = useState(false)
+  const [seconds, setSeconds] = useState(0)
+  const [session, setSession] = useState<{ dial?: PhoneCallDetail } | null>(null)
+  const audio = useRef<HTMLAudioElement>(null)
+  const call = useRef<DeskCall | null>(null)
+  const outgoing = useRef<((request: PhoneCallDetail) => void) | null>(null)
+  const ringing = useRef<AudioContext | null>(null)
+  const pending = useRef(false)
 
   useEffect(() => {
-    const handler = async (e: Event) => {
+    const listen = () => {
+      if (pending.current) return
+      pending.current = true
       try {
-        const { number, name } = (e as CustomEvent<PhoneCallDetail>).detail
-        if (!number) return
-
-        // Normalize to E.164 so Telnyx routes the call correctly
-        const normalized = toE164(number)
-
-        // Show the widget IMMEDIATELY — don't wait for token
-        setVisible(true)
-        setCallDetails({ number: normalized, name })
-        setCallerNumber('')
-        setCallerName('')
-        setToken(null)
-        setTokenError(false)
-
-        const res = await fetch('/api/webrtc-token')
-        if (!res.ok) throw new Error(`Token fetch failed: ${res.status}`)
-        const data = await res.json()
-        if (!data.token || !data.fromPhone) throw new Error('WebRTC setup is incomplete')
-        setCallerNumber(data.fromPhone)
-        setCallerName(data.shopName || 'AI Call')
-        setToken(data.token)
-      } catch (err) {
-        console.error('[PhoneWidget] startup error:', err)
-        setTokenError(true)
-      }
+        const ctx = new AudioContext()
+        ringing.current = ctx
+        void ctx.resume().catch(() => {})
+      } catch { /* the visual ring still works */ }
+      setName('Desk phone'); setNumber(''); setDetail(''); setState('connecting'); setSession({})
     }
-    window.addEventListener('phone:call', handler)
-    return () => window.removeEventListener('phone:call', handler)
+    const dial = (event: Event) => {
+      const dest = (event as CustomEvent<PhoneCallDetail>).detail
+      if (!dest?.number || call.current) return
+      if (outgoing.current) { outgoing.current(dest); return }
+      if (pending.current) return
+      pending.current = true
+      setName(dest.name || ''); setNumber(toE164(dest.number)); setDetail(''); setState('connecting'); setSession({ dial: dest })
+    }
+    window.addEventListener('phone:listen',listen)
+    window.addEventListener('phone:call',dial)
+    return () => {
+      window.removeEventListener('phone:listen',listen); window.removeEventListener('phone:call',dial)
+      if (ringing.current) void ringing.current.close().catch(() => {})
+    }
   }, [])
 
-  const handleClose = () => {
-    setVisible(false)
-    setToken(null)
-    setCallerNumber('')
-    setCallerName('')
-    setCallDetails(null)
-    setTokenError(false)
+  useEffect(() => {
+    if (!session) return
+    let live = true
+    let client: TelnyxRTC | undefined
+    let initialDial = session.dial
+    let endTimer: ReturnType<typeof setTimeout> | undefined
+    const ctl = new AbortController()
+    const fail = (message: string) => { if (live) { outgoing.current = null; setDetail(message); setState('error') } }
+    async function connect() {
+      const response = await fetch('/api/webrtc-token' + (session?.dial ? '' : '?mode=receive'), { cache:'no-store', signal:ctl.signal })
+      const data = await response.json()
+      if (!response.ok || !data.token) throw Error(data.error || 'Could not register the desk phone.')
+      const { TelnyxRTC: Client } = await import('@telnyx/webrtc')
+      if (!live) return
+      client = new Client({login_token:data.token})
+      const place = (dest: PhoneCallDetail) => {
+        if (!live || !client || call.current || !audio.current) return
+        try {
+          const n = toE164(dest.number)
+          setNumber(n); setName(dest.name || ''); setMuted(false); setSeconds(0)
+          call.current = client.newCall({ destinationNumber:n, callerNumber:data.fromPhone, callerName:data.shopName, audio:true, video:false, remoteElement:audio.current }) as unknown as DeskCall
+          setState('calling')
+        } catch { fail('Could not start the call. Check the desk microphone and Telnyx connection.') }
+      }
+      client.on('telnyx.ready', () => {
+        if (!live) return
+        outgoing.current = place
+        if (initialDial) { const dest = initialDial; initialDial = undefined; place(dest) }
+        else if (!call.current) setState('ready')
+      })
+      client.on('telnyx.notification', event => {
+        const next = event.call as unknown as DeskCall | undefined
+        if (!live || !next) return
+        const change = deskNotification(call.current?.id,next)
+        if (!change) return
+        if (change === 'ended') {
+          call.current = null; setMuted(false); setSeconds(0)
+          if (session?.dial) {
+            setState('ended')
+            endTimer = setTimeout(() => { if (live) { setSession(null); setState(null); pending.current=false } },1200)
+          } else { setName('Desk phone'); setNumber(''); setState('ready') }
+          return
+        }
+        call.current = next
+        if (change === 'ringing') { setName('Incoming call'); setNumber(next.options?.remoteCallerNumber || 'Private number') }
+        setState(change)
+      })
+      client.on('telnyx.error',() => fail('Telnyx could not connect the desk phone. Check its credential and microphone permission.'))
+      client.on('telnyx.socket.error',() => fail('The phone connection was lost. Reconnect the desk phone.'))
+      client.on('telnyx.socket.close',() => fail('The desk phone disconnected. Reconnect to receive calls.'))
+      await client.connect()
+    }
+    void connect().catch(e=>fail(e instanceof Error ? e.message : 'Could not connect the desk phone.'))
+    return () => {
+      live=false; ctl.abort(); clearTimeout(endTimer); outgoing.current=null; call.current=null
+      if (client) client.disconnect()
+    }
+  }, [session])
+
+  useEffect(() => {
+    if (state !== 'active') return
+    const timer = setInterval(() => setSeconds(s=>s+1),1000)
+    return () => clearInterval(timer)
+  }, [state])
+  useEffect(() => {
+    const ctx = ringing.current
+    if (state !== 'ringing' || !ctx || ctx.state !== 'running') return
+    function tone() {
+      if (!ctx) return
+      const osc = ctx.createOscillator(), gain = ctx.createGain()
+      osc.frequency.value=640; gain.gain.value=0.05
+      osc.connect(gain); gain.connect(ctx.destination); osc.start(); osc.stop(ctx.currentTime+0.25)
+      osc.onended=()=>{osc.disconnect();gain.disconnect()}
+    }
+    tone()
+    const timer=setInterval(tone,2000)
+    return ()=>clearInterval(timer)
+  },[state])
+  const close = () => {
+    pending.current=false; setSession(null); setState(null); setMuted(false); setSeconds(0)
+    if (ringing.current) { void ringing.current.close().catch(()=>{}); ringing.current=null }
   }
-
-  // Not triggered yet
-  if (!visible || !callDetails) return null
-
-  // Token failed — show error with dismiss
-  if (tokenError) {
-    return (
-      <CallPanel
-        status="error"
-        number={callDetails.number}
-        name={callDetails.name}
-        detail="Could not set up the call. Check your connection and try again."
-        onDismiss={handleClose}
-      />
-    )
+  const hangup = () => {
+    if (!call.current) { close(); return }
+    void Promise.resolve(call.current.hangup()).catch(()=>setDetail('Could not end the call. Disconnect the desk phone.'))
   }
-
-  // Token loading — show "Connecting..." shell immediately
-  if (!token) {
-    return (
-      <CallPanel status="connecting" number={callDetails.number} name={callDetails.name} />
-    )
+  const answer = async () => {
+    if (!call.current || !audio.current) return
+    const target=call.current
+    try {
+      await target.answer({audio:true,video:false,remoteElement:audio.current})
+    } catch { if (call.current === target) { setDetail('Could not answer. Check microphone permission and try again.'); setState('ringing') } }
   }
-
-  // Token ready — mount Telnyx provider and make the call
-  return (
-    <TelnyxRTCProvider credential={{ login_token: token }}>
-      <PhoneWidgetInner number={callDetails.number} name={callDetails.name} callerNumber={callerNumber} callerName={callerName} onClose={handleClose} />
-      <RemoteAudio />
-    </TelnyxRTCProvider>
-  )
+  if (!state) return null
+  return <>
+    <audio ref={audio} autoPlay playsInline />
+    {state === 'ready' || state === 'ringing' ? (
+      <section className="no-print fixed bottom-20 right-3 z-[70] max-w-sm rounded-xl border border-line bg-bg-card p-4 shadow-lg lg:bottom-6" aria-live="polite" aria-label="Desk phone">
+        <p className="font-bold">{state === 'ready' ? 'Desk phone connected' : 'Incoming call · ' + prettyNumber(number)}</p>
+        {detail && <p role="alert">{detail}</p>}
+        <div className="mt-2 flex gap-2">{state === 'ready' ? <button className="btn btn-secondary" onClick={close}>Disconnect</button> : <>
+          <button className="btn btn-primary" onClick={()=>void answer()}>Answer</button>
+          <button className="btn btn-secondary" onClick={hangup}>Decline</button>
+        </>}</div>
+      </section>
+    ) : <CallPanel status={state} number={number} name={name} detail={detail}
+      timer={state==='active' ? Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0') : undefined}
+      muted={muted} onMute={()=>{if (call.current) { if (muted) call.current.unmuteAudio(); else call.current.muteAudio(); setMuted(!muted) }}}
+      onHangup={state==='connecting' ? undefined : hangup} onDismiss={close} />}
+  </>
 }

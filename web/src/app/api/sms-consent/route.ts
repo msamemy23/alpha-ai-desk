@@ -9,7 +9,7 @@ import { formatPhone } from '@/lib/sms'
 
 // "Did this number ask not to get texts?" Asked by the From my phone button before it opens Messages, so a text the owner sends by hand
 // follows STOP the same way a text Alpha sends does. Answers for the signed-in shop only, from the shop's own STOP list and customer flags.
-// When it cannot tell, it says so and the button does not block (the owner is still the one pressing Send).
+// An unknown result keeps the handoff disabled until staff can check again.
 export async function POST(req: NextRequest) {
   const auth = await getAuthedShop()
   if (!auth) return unauthorized()
@@ -26,10 +26,20 @@ export async function POST(req: NextRequest) {
   try {
     const db = getServiceClient()
     if (await isSmsOptedOut(db, auth.shopId, formatPhone(phone))) return NextResponse.json({ ok: true, known: true, optedOut: true })
-    const { data, error } = await db.from('customers').select('phone').eq('shop_id', auth.shopId).eq('sms_opted_out', true).limit(5000)
-    if (error) return NextResponse.json({ ok: true, known: false, optedOut: false })
-    const flagged = (data || []).some(c => normalizePhoneDigits((c as { phone?: unknown }).phone) === digits)
-    return NextResponse.json({ ok: true, known: true, optedOut: flagged })
+    // Imported customer flags may predate the consent ledger. Check them in a stable order.
+    let afterId = ''
+    for (;;) {
+      let query = db.from('customers').select('id,phone').eq('shop_id', auth.shopId)
+        .eq('sms_opted_out', true).order('id').limit(250)
+      if (afterId) query = query.gt('id', afterId)
+      const { data, error } = await query
+      if (error) return NextResponse.json({ ok: true, known: false, optedOut: false })
+      if (data?.some(customer => normalizePhoneDigits(customer.phone) === digits)) {
+        return NextResponse.json({ ok: true, known: true, optedOut: true })
+      }
+      if (!data?.length) return NextResponse.json({ ok: true, known: true, optedOut: false })
+      afterId = data[data.length - 1].id
+    }
   } catch {
     return NextResponse.json({ ok: true, known: false, optedOut: false })
   }

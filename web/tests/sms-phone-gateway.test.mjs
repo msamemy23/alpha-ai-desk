@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
@@ -113,8 +114,8 @@ function walk(dir, out = []) {
 }
 
 test('only lib/sms.ts talks to the Telnyx text API, so every send path shares one channel choice', () => {
-  const root = new URL('../src', import.meta.url).pathname
-  const offenders = walk(root).filter(p => !p.endsWith('/lib/sms.ts') && readFileSync(p, 'utf8').includes('api.telnyx.com/v2/messages'))
+  const root = fileURLToPath(new URL('../src', import.meta.url))
+  const offenders = walk(root).filter(p => !p.replaceAll('\\', '/').endsWith('/lib/sms.ts') && readFileSync(p, 'utf8').includes('api.telnyx.com/v2/messages'))
   assert.deepEqual(offenders, [])
 })
 

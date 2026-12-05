@@ -1,6 +1,10 @@
 ﻿'use client'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import { allRows } from '@/lib/report-load'
+import type { Db } from '@/lib/db-types'
+import { todayKeyIn } from '@/lib/report-delivery'
 import { supabase, calcTotals, formatCurrency, getShopProfile, getShopId } from '@/lib/supabase'
 import { addOpenAIOAuthHeaders } from '@/lib/openai-oauth-client'
 import { laborLineTotal } from '@/lib/document-money'
@@ -14,6 +18,8 @@ interface ShopProfile { shop_name: string; phone: string; address: string; city_
 
 interface Data {
   jobs: Row[]
+  timezone: string
+  payments: Row[]
   docs: Row[]
   customersCount: number
   unreadTexts: (Row & { customer_name?: string })[]
@@ -62,7 +68,9 @@ const dayLabel = (ymd: string) => {
   return d.toLocaleDateString('en-US', { weekday: 'long' })
 }
 
+
 export default function DashboardPage() {
+  const router = useRouter()
   const [data, setData] = useState<Data | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [shop, setShop] = useState<ShopProfile | null>(null)
@@ -90,17 +98,23 @@ export default function DashboardPage() {
     try {
       const shopId = await getShopId()
       if (!shopId) { setError('We could not find your shop. Refresh, or sign out and back in.'); return }
-      const today = new Date().toISOString().slice(0, 10)
-      const [jobs, docs, customers, texts, calls, appts, aiCalls] = await Promise.all([
-        supabase.from('jobs').select('*').eq('shop_id', shopId).order('created_at', { ascending: false }),
-        supabase.from('documents').select('*').eq('shop_id', shopId).order('created_at', { ascending: false }),
+      const settings = await supabase.from('settings').select('timezone').eq('shop_id', shopId).maybeSingle()
+      if (settings.error) throw settings.error
+      const timezone = settings.data?.timezone || 'America/Chicago'
+      const today = todayKeyIn(timezone, new Date())
+      const db = supabase as unknown as Db
+      const snapshot = new Date().toISOString()
+      const [jobs, docs, customers, texts, calls, appts, aiCalls, payments] = await Promise.all([
+        allRows(db, 'jobs', '*', shopId, 'created_at', snapshot),
+        allRows(db, 'documents', '*', shopId, 'created_at', snapshot),
         supabase.from('customers').select('id', { count: 'exact', head: true }).eq('shop_id', shopId),
         supabase.from('messages').select('id,body,from_address,customer_id,created_at,read,direction').eq('shop_id', shopId).eq('direction', 'inbound').eq('read', false).order('created_at', { ascending: false }).limit(8),
-        supabase.from('call_history').select('id,from_number,start_time,duration_secs,status,direction').eq('shop_id', shopId).eq('direction', 'inbound').lt('duration_secs', 15).gte('start_time', new Date(Date.now() - 3 * DAY).toISOString()).order('start_time', { ascending: false }).limit(8),
+        supabase.from('call_history').select('id,from_number,start_time,duration_secs,status,direction').eq('shop_id', shopId).eq('direction', 'inbound').is('answer_time', null).in('status', ['missed', 'no_answer', 'no-answer', 'no answer', 'busy', 'declined', 'unanswered']).gte('start_time', new Date(Date.now() - 3 * DAY).toISOString()).order('start_time', { ascending: false }).limit(8),
         supabase.from('appointments').select('*').eq('shop_id', shopId).gte('date', today).order('date').order('time').limit(12),
         supabase.from('ai_calls').select('*').eq('shop_id', shopId).order('started_at', { ascending: false }).limit(3),
+        allRows(db, 'payments', 'id,amount,paid_at,document_id', shopId, 'paid_at', snapshot, q => q.gte('paid_at', new Date(Date.now() - 32 * DAY).toISOString())),
       ])
-      if (docs.error) throw docs.error
+      for (const result of [customers, texts, calls, appts, aiCalls]) if (result.error) throw result.error
 
       // Put names on unread texts where we know the customer.
       const unread = (texts.data || []) as Row[]
@@ -112,8 +126,9 @@ export default function DashboardPage() {
       }
 
       setData({
-        jobs: (jobs.data || []) as Row[],
-        docs: (docs.data || []) as Row[],
+        timezone, payments,
+        jobs,
+        docs,
         customersCount: customers.count || 0,
         unreadTexts: unread.map(m => ({ ...m, customer_name: m.customer_id ? names[String(m.customer_id)] : undefined })),
         missedCalls: (calls.data || []) as Row[],
@@ -130,6 +145,7 @@ export default function DashboardPage() {
     load()
     const channel = supabase.channel('today')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'documents' }, () => load())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'payments' }, () => load())
       .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, () => load())
       .on('postgres_changes', { event: '*', schema: 'public', table: 'jobs' }, () => load())
       .subscribe()
@@ -147,19 +163,16 @@ export default function DashboardPage() {
       setupIncomplete: shopLoaded && !(shop && shop.shop_name),
     })
 
-    const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString()
-    const collected = (d: Row) => { const v = Number(d.amount_paid); return Number.isFinite(v) && v > 0 ? v : 0 }
-    const paidDocs = data.docs.filter(d => (d.type === 'Receipt' || d.type === 'Invoice') && collected(d) > 0)
-    const monthDocs = paidDocs.filter(d => String(d.created_at) >= monthStart)
-    const monthRevenue = monthDocs.reduce((s, d) => s + collected(d), 0)
-
-    const days: { label: string; short: string; revenue: number }[] = []
-    for (let i = 13; i >= 0; i--) {
-      const start = new Date(); start.setDate(start.getDate() - i); start.setHours(0, 0, 0, 0)
-      const end = new Date(start); end.setDate(end.getDate() + 1)
-      const revenue = paidDocs.filter(d => String(d.created_at) >= start.toISOString() && String(d.created_at) < end.toISOString()).reduce((s, d) => s + collected(d), 0)
-      days.push({ label: start.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }), short: start.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }), revenue })
-    }
+    const shopDay = (date: Date) => todayKeyIn(data.timezone, date)
+    const today = shopDay(new Date(now))
+    const monthDocs = data.payments.filter(p => shopDay(new Date(String(p.paid_at))).slice(0, 7) === today.slice(0, 7))
+    const monthRevenue = monthDocs.reduce((sum, p) => sum + Number(p.amount), 0)
+    const days = Array.from({ length: 14 }, (_, i) => {
+      const day = new Date(Date.parse(today + 'T12:00:00Z') - (13 - i) * DAY)
+      const key = day.toISOString().slice(0, 10)
+      const revenue = data.payments.filter(p => shopDay(new Date(String(p.paid_at))) === key).reduce((sum, p) => sum + Number(p.amount), 0)
+      return { revenue, label: day.toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }), short: day.toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' }) }
+    })
 
     const techMap: Record<string, { jobs: number; hours: number; revenue: number }> = {}
     data.jobs.forEach(j => {
@@ -173,7 +186,7 @@ export default function DashboardPage() {
     })
 
     return {
-      summary, openJobs, monthRevenue, monthPaidCount: monthDocs.length, days,
+      summary, openJobs, monthRevenue, monthPaidCount: new Set(monthDocs.map(p => p.document_id)).size, days,
       techs: Object.entries(techMap).sort((a, b) => b[1].revenue - a[1].revenue),
     }
   }, [data, aiAlerts, problems, shop, shopLoaded])
@@ -186,7 +199,7 @@ export default function DashboardPage() {
     const t = text.trim()
     if (!t) return
     try { localStorage.setItem('ai_prefill', t) } catch { /* private mode: they can retype */ }
-    window.location.href = '/ai'
+    router.push('/ai')
   }
 
   const runInsight = async () => {

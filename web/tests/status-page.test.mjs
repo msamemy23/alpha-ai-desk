@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import * as f from '../src/lib/jobflow.ts'
 
-const src = rel => readFileSync(new URL(`../src/${rel}`, import.meta.url), 'utf8')
+const src = rel => readFileSync(new URL(`../src/${rel}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n')
 
 test('the progress steps show what is behind the customer, where the car is, and what is next', () => {
   const at = step => f.stepStates(step).map(s => `${s.key}:${s.state}`).join(' ')
