@@ -7,6 +7,7 @@ import { getServiceClient } from '@/lib/supabase'
 import { buildConsent, buildEmailSender, buildTextSender, appUrl, findShopByNumber, loadShopRow } from '@/lib/voice-runtime'
 import { makeModel } from '@/lib/voice/model'
 import { processInboundSms } from '@/lib/voice/sms-pipeline'
+import { smsKeyword } from '@/lib/voice/guardrails'
 import type { SmsResult } from '@/lib/voice/sms-pipeline'
 import { saveInboundMedia } from '@/lib/voice/media-store'
 import type { InboundMedia } from '@/lib/voice/media'
@@ -29,6 +30,11 @@ export async function handleInboundSms(opts: {
   // Resolve the destination to one shop before reading or writing any tenant data.
   const shopRow = opts.shopId ? await loadShopRow(db, opts.shopId) : await findShopByNumber(db, opts.toNumber || '')
   if (!shopRow?.shop_id) return null
+  if (shopRow.sms_channel === 'manual') {
+    // Keep consent changes even after a shop moves its conversations to Google Messages.
+    const keyword = smsKeyword(opts.body)
+    if (keyword !== 'stop' && keyword !== 'start') return null
+  }
 
   return processInboundSms({
     db,

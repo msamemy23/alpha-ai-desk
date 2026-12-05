@@ -8,6 +8,7 @@ import { resolveTyped, shownAddress } from './address'
 import ActivitySheet from './ActivitySheet'
 import AddressBar from './AddressBar'
 import { addBookmark } from './api'
+import FullBrowser from './FullBrowser'
 import AskPanel from './AskPanel'
 import { copyText, sendToAskAlpha } from './files'
 import { liveCopyText, livePrefill, pageCopyText, pagePrefill } from './found'
@@ -17,7 +18,8 @@ import PageTools from './PageTools'
 import { PageSkeleton } from './parts'
 import ReaderView from './ReaderView'
 import SearchResults from './SearchResults'
-import { UNKNOWN_PERMS, quickSites } from './settings'
+import { evaluateUrl } from '../../lib/browser/policy'
+import { UNKNOWN_PERMS, policyContext, quickSites } from './settings'
 import SettingsSheet from './SettingsSheet'
 import StartPage from './StartPage'
 import TabStrip from './TabStrip'
@@ -28,10 +30,10 @@ import { useBrowserSettings } from './useBrowserSettings'
 import { useBrowserTabs } from './useBrowserTabs'
 import { useMounted } from './useMounted'
 
-type View = 'browse' | 'ask'
+type View = 'browse' | 'ask' | 'full'
 type SheetName = 'activity' | 'settings' | null
 
-const VIEWS = [{ key: 'browse' as const, label: 'Browse' }, { key: 'ask' as const, label: 'Ask Alpha' }]
+const VIEWS = [{ key: 'full' as const, label: 'Full browser' }, { key: 'browse' as const, label: 'Browse' }, { key: 'ask' as const, label: 'Ask Alpha' }]
 const PAGE_MODES = [{ key: 'reader' as const, label: 'Reader view' }, { key: 'live' as const, label: 'Live view' }]
 
 /**
@@ -46,8 +48,13 @@ export default function BrowserScreen() {
   const mounted = useMounted()
   const params = useSearchParams()
   const router = useRouter()
-  const [view, setView] = useState<View>(() => (params.get('ask') ? 'ask' : 'browse'))
-  const [askSeed] = useState(() => (params.get('ask') || '').slice(0, 1200))
+  const [chosenView, setView] = useState<View | null>(() => params.get('ask') ? 'ask' : params.get('url') || params.get('q') ? 'browse' : null)
+  const view: View = chosenView || (settings.payload?.workspaceUrl ? 'full' : 'browse')
+  const [keepFull, setKeepFull] = useState(false)
+  const [showAssistant, setShowAssistant] = useState(false)
+  const [workspacePage, setWorkspacePage] = useState<{ workspace: string; target: string } | null>(null)
+  useEffect(() => { if (view === 'full') setKeepFull(true) }, [view])
+  const [askSeed, setAskSeed] = useState(() => (params.get('ask') || '').slice(0, 1200))
   const [sheet, setSheet] = useState<SheetName>(null)
   const [saving, setSaving] = useState(false)
   const handled = useRef(false)
@@ -65,6 +72,11 @@ export default function BrowserScreen() {
     const url = params.get('url')
     const q = params.get('q')
     const ask = params.get('ask')
+    const draft = new URLSearchParams(window.location.hash.slice(1)).get('task')
+    if (draft) {
+      setAskSeed(draft.slice(0, 1200))
+      setView('ask')
+    }
     if (url) {
       const typed = resolveTyped(url)
       if (typed.kind === 'page') openPage(typed.url, { mode: params.get('mode') === 'live' ? 'live' : 'reader' })
@@ -73,7 +85,7 @@ export default function BrowserScreen() {
     } else if (q && q.trim()) {
       openSearch(q)
     }
-    if (url || q || ask) router.replace('/browser', { scroll: false })
+    if (url || q || ask || draft) router.replace('/browser', { scroll: false })
   }, [params, router, openPage, openSearch, notify])
 
   const quick = useMemo(() => quickSites(payload).map(b => ({ title: b.title, url: b.url })), [payload])
@@ -89,6 +101,15 @@ export default function BrowserScreen() {
   const openSettings = useCallback(() => setSheet('settings'), [])
   const goReader = useCallback((url: string) => { openPage(url); setView('browse') }, [openPage])
   const goNewTab = useCallback((url: string) => { openPage(url, { newTab: true }); setView('browse') }, [openPage])
+  const openFull = (target: string) => {
+    if (!payload?.workspaceUrl) return goNewTab(target)
+    const decision = evaluateUrl(target, 'user', policyContext(payload))
+    if (!decision.allowed) { notify(decision.reason, 'error'); return }
+    setWorkspacePage({ workspace: payload.workspaceUrl, target })
+    setView('full')
+  }
+  const fullUrl = payload?.workspaceUrl || null
+  const frameTarget = workspacePage?.workspace === fullUrl ? workspacePage?.target : undefined
   const setMode = (mode: Mode) => { if (mode !== tab.mode) tabs.setMode(mode) }
 
   const copyPage = async () => {
@@ -174,7 +195,7 @@ export default function BrowserScreen() {
       <header className="page-header">
         <div className="min-w-0">
           <h1 className="page-title">Browser</h1>
-          <p className="page-subtitle">Look things up on public websites. Alpha asks you before it sends, buys or saves anything.</p>
+          <p className="page-subtitle">Open a website, search for parts, or give Alpha a research task.</p>
         </div>
         <div className="toolbar">
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSheet('activity')}>
@@ -186,10 +207,17 @@ export default function BrowserScreen() {
         </div>
       </header>
 
-      <div className="mx-auto max-w-3xl space-y-4">
-        <Segmented label="Browser views" idPrefix="browser-screen" columns="grid-cols-2" options={VIEWS} value={view} onChange={setView} />
+      <div className={view === 'full' ? 'mx-auto w-full space-y-4' : 'mx-auto max-w-3xl space-y-4'}>
+        <Segmented label="Browser views" idPrefix="browser-screen" columns="grid-cols-3" options={VIEWS} value={view} onChange={setView} />
 
-        <div id="browser-screen-panel" role="tabpanel" aria-labelledby={`browser-screen-tab-${view}`}>
+        <div id="browser-screen-panel" role="tabpanel" aria-labelledby={`browser-screen-tab-${view}`}
+          className={view === 'full' && showAssistant && fullUrl ? 'grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(19rem,26rem)]' : undefined}>
+          {(view === 'full' || keepFull) && <div hidden={view !== 'full'} className="min-w-0">
+            {fullUrl && <button type="button" className="btn btn-secondary btn-sm mb-2" aria-controls="browser-assistant" aria-expanded={showAssistant}
+              onClick={() => setShowAssistant(open => !open)}>{showAssistant ? 'Hide research assistant' : 'Ask Alpha alongside this site'}</button>}
+            <FullBrowser url={fullUrl} website={frameTarget} canManage={perms.canManage} loading={!payload && settings.status === 'loading'}
+              failed={settings.status === 'error'} retry={settings.reload} />
+          </div>}
           <div hidden={view !== 'browse'} className="space-y-3">
             <TabStrip tabs={tabs.state.tabs} activeId={tabs.state.activeId} onSelect={tabs.selectTab} onClose={tabs.closeTab} onNew={newTab} />
             <AddressBar
@@ -210,6 +238,7 @@ export default function BrowserScreen() {
                     ? 'Live view shows a picture of the page that you can tap. One tap does one thing.'
                     : 'Reader view draws the page as clean text. Use Live view to fill in boxes or tap buttons.'}
                 </p>
+                {fullUrl && <button type="button" className="btn btn-secondary btn-sm" onClick={() => openFull(pageUrl)}>Continue in full browser</button>}
                 <PageTools
                   hasText={hasText}
                   url={pageUrl}
@@ -230,7 +259,8 @@ export default function BrowserScreen() {
             </div>
           </div>
 
-          <div hidden={view !== 'ask'}>
+          <div id="browser-assistant" className="min-w-0" hidden={view !== 'ask' && !(view === 'full' && showAssistant && fullUrl)}>
+            {view === 'full' && showAssistant && <p className="mb-2 text-sm text-text-secondary">Alpha researches public pages. Your signed-in tabs and form entries stay in the shop browser.</p>}
             <AskPanel
               agent={agent}
               aiEnabled={aiEnabled}
@@ -239,10 +269,11 @@ export default function BrowserScreen() {
               aiReady={payload ? payload.aiReady : null}
               current={current}
               quick={quick}
+              key={askSeed}
               initialGoal={askSeed}
               onOpenSettings={openSettings}
               onOpenAiSettings={() => router.push('/settings')}
-              onOpenPage={goNewTab}
+              onOpenPage={openFull}
               onTakeOver={(live, title) => { tabs.takeOver(live, title); setView('browse') }}
               onCopy={copyAnswer}
               onAskAlpha={askAboutAnswer}

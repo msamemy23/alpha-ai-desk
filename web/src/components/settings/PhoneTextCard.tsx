@@ -78,13 +78,31 @@ export default function PhoneTextCard() {
       : { kind: 'bad', text: r.error })
   }
 
+  const channelPicker = (
+    <SelectField
+      k="sms_channel"
+      label="Send my texts from"
+      options={[{ value: 'manual', label: 'Google Messages (manual send)' }, { value: 'telnyx', label: 'The shop number (Telnyx)' }, { value: 'phone', label: 'My own phone' }]}
+      fallback="telnyx"
+      hint="Choose Save changes to apply the texting method."
+    />
+  )
+
+  if (settings.sms_channel === 'manual') return (
+    <Group title="Customer texts" description="Review each draft in Google Messages and press Send there. Check Google Messages for replies.">
+      <StatusLine lamp="blue">Google Messages selected. Staff send each text.</StatusLine>
+      {channelPicker}
+    </Group>
+  )
+
   return (
     <Group
       title="Text with my own phone"
       description="Use an Android phone to send and receive your texts, from its own number and plan. On an iPhone this is not possible, because Apple does not let an app send texts for you. Use the From my phone button on each text instead."
     >
-      {using && complete
-        ? <StatusLine lamp="green">Texts go out from your phone, {number}</StatusLine>
+      {using
+        ? (complete ? <StatusLine lamp="green">Texts go out from your phone, {number}</StatusLine>
+          : <StatusLine lamp="amber">Your phone is selected. Complete its gateway settings to send texts.</StatusLine>)
         : <StatusLine lamp={telnyxReady ? 'blue' : 'amber'}>{telnyxReady ? 'Texts go out from your Telnyx number. Your phone is not in use.' : 'Texting is not set up yet.'}</StatusLine>}
 
       <ol className="list-decimal space-y-1.5 pl-5 text-[0.9375rem] text-text-secondary">
@@ -137,13 +155,7 @@ export default function PhoneTextCard() {
         <p className="form-hint !text-text-secondary">{complete ? 'Use a different phone from the Android one, so you can see it arrive.' : 'Fill in the details above and save first.'}</p>
       </div>
 
-      <SelectField
-        k="sms_channel"
-        label="Send my texts from"
-        options={[{ value: 'telnyx', label: 'The shop number (Telnyx)' }, { value: 'phone', label: 'My own phone' }]}
-        fallback="telnyx"
-        hint={complete ? 'Saving this to My own phone moves every text to your phone. Switch it back any time.' : 'My own phone can only be saved once the details above are filled in.'}
-      />
+      {channelPicker}
 
       {message && (
         <p role={message.kind === 'ok' ? 'status' : 'alert'} className={message.kind === 'ok' ? 'flex items-center gap-2 text-[0.9375rem] text-green' : 'form-error'}>

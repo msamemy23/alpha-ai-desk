@@ -69,6 +69,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   const signOut = async () => {
     try { await supabase.auth.signOut() } catch { /* the cookie is cleared below either way */ }
     document.cookie = 'alpha_authed=; max-age=0; path=/'
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- discard the authenticated shell after sign-out
     window.location.href = '/login'
   }
 

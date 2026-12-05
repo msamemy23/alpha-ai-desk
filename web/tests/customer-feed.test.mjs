@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import './helpers/browser-ui-render.mjs'
 import { register } from 'node:module'
 import test from 'node:test'
@@ -21,7 +22,7 @@ import {
 // The route and the card are read as text (like customer-tools.test.mjs); the rules run for real; the screen is drawn on the
 // server with made-up rows. Nobody could click through it here.
 
-const root = new URL('..', import.meta.url).pathname
+const root = fileURLToPath(new URL('..', import.meta.url))
 const read = rel => readFileSync(join(root, rel), 'utf8').replace(/\r/g, '')
 const strip = src => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
 

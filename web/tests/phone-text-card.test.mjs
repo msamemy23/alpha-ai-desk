@@ -27,6 +27,13 @@ test('before settings load, the card draws nothing', () => {
   assert.equal(draw({}), '')
 })
 
+test('Google Messages mode keeps the channel picker and hides gateway setup and test sends', () => {
+  const html = draw({ ...DONE, sms_channel: 'manual' })
+  assert.match(html, /Google Messages selected/)
+  assert.match(html, /Send my texts from/)
+  assert.doesNotMatch(html, /Send test|Phone service API key|set-phone-address/)
+})
+
 test('a Telnyx shop that has not set up the phone is told its texts still go out on Telnyx', () => {
   const t = text(draw(BASE))
   assert.match(t, /Texts go out from your Telnyx number\. Your phone is not in use/)

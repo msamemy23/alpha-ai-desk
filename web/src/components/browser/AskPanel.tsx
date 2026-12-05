@@ -4,7 +4,7 @@ import Icon from '@/components/Icon'
 import Notice from '@/components/Notice'
 import { ErrorCard } from '@/components/ListKit'
 import { addressText, safeLink } from './address'
-import { MAX_STEPS, isActive, runStatus, sourceList, startChoices, startUrlFor } from './agent-state'
+import { MAX_STEPS, browserTask, isActive, runStatus, sourceList, startChoices, startUrlFor } from './agent-state'
 import type { AgentRun } from './agent-state'
 import ApprovalCard from './ApprovalCard'
 import { UNVERIFIED_WORDS, answerCopyText, answerPrefill } from './found'
@@ -47,13 +47,15 @@ export default function AskPanel(p: AskPanelProps) {
   const { agent } = p
   const run = agent.run
   const id = useId()
-  const [goal, setGoal] = useState(p.initialGoal || '')
+  const [instruction, setInstruction] = useState(p.initialGoal || '')
+  const [findings, setFindings] = useState('')
+  const goal = browserTask(instruction, findings)
   const [choiceKey, setChoiceKey] = useState('')
   const { current, quick } = p
   const choices = useMemo(() => startChoices(current, quick), [current, quick])
   const choice = choices.find(c => c.key === choiceKey) || choices[0]
   const active = isActive(run)
-  const canStart = p.aiEnabled && p.canAct && goal.trim().length > 0 && !active
+  const canStart = p.aiEnabled && p.canAct && p.aiReady !== false && goal.length > 0 && goal.length <= GOAL_MAX && !active
 
   const takeOver = () => {
     const live = agent.liveState()
@@ -85,22 +87,30 @@ export default function AskPanel(p: AskPanelProps) {
           onSubmit={e => {
             e.preventDefault()
             if (!canStart || !choice) return
-            agent.start(goal, startUrlFor(choice, goal))
+            agent.start(goal, startUrlFor(choice, instruction.trim() || findings.trim()))
           }}
         >
           <div>
-            <label className="form-label" htmlFor={`${id}-goal`}>What should Alpha look up?</label>
+            <label className="form-label" htmlFor={`${id}-goal`}>What should Alpha do?</label>
             <textarea
               id={`${id}-goal`}
               className="form-textarea"
               rows={3}
               maxLength={GOAL_MAX}
-              value={goal}
-              onChange={e => setGoal(e.target.value)}
-              placeholder="For example: find the part number for front brake pads on a 2016 Honda Civic"
+              value={instruction}
+              onChange={e => setInstruction(e.target.value)}
+              placeholder="Compare front brake pads for a 2016 Honda Civic LX 2.0L."
               disabled={!p.aiEnabled || !p.canAct}
             />
           </div>
+          <div>
+            <label className="form-label" htmlFor={`${id}-findings`}>What should Alpha look for?</label>
+            <textarea id={`${id}-findings`} className="form-textarea" rows={2} maxLength={GOAL_MAX}
+              value={findings} onChange={e => setFindings(e.target.value)}
+              placeholder="Part number, fitment, price per set and pickup availability. Include the source."
+              disabled={!p.aiEnabled || !p.canAct} />
+          </div>
+          {goal.length > GOAL_MAX && <p role="alert" className="form-error">Shorten the request by {goal.length - GOAL_MAX} characters to run it.</p>}
           <div>
             <label className="form-label" htmlFor={`${id}-start`}>Start from</label>
             <select id={`${id}-start`} className="form-select" value={choice?.key || ''} onChange={e => setChoiceKey(e.target.value)} disabled={!p.aiEnabled || !p.canAct}>
@@ -109,7 +119,7 @@ export default function AskPanel(p: AskPanelProps) {
           </div>
           <p className="form-hint">Alpha takes up to {MAX_STEPS} steps, one at a time, and you can stop it at any time. Anything that sends, buys or saves a file asks you first.</p>
           <button type="submit" className="btn btn-primary w-full sm:w-auto" disabled={!canStart}>
-            <Icon name="alpha" className="h-5 w-5" />Ask Alpha to look this up
+            <Icon name="alpha" className="h-5 w-5" />Run browser task
           </button>
         </form>
       )}
@@ -149,7 +159,7 @@ function RunView({
   return (
     <div className="space-y-3">
       <div className="card space-y-3">
-        <p className="break-words text-[0.9375rem]"><span className="font-bold">You asked:</span> {run.goal}</p>
+        <p className="whitespace-pre-line break-words text-[0.9375rem]"><span className="font-bold">You asked:</span> {run.goal}</p>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div role="status" aria-live="polite"><StatusLine lamp={status.lamp}>{status.word}</StatusLine></div>
           {active && (

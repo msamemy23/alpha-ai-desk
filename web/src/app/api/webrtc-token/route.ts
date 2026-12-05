@@ -23,6 +23,7 @@ async function getShopConfig(shopId: string): Promise<ShopConfig> {
     .from('settings')
     .select('shop_id,shop_name,telnyx_api_key,telnyx_phone_number,telnyx_connection_id,webrtc_connection_id,webrtc_credential_id,telnyx_outbound_voice_profile_id')
     .eq('shop_id', shopId)
+    .order('updated_at', { ascending: false })
     .limit(1)
     .maybeSingle()
   if (error) throw new Error('Shop settings could not be loaded: ' + error.message)
@@ -30,7 +31,7 @@ async function getShopConfig(shopId: string): Promise<ShopConfig> {
     shopId,
     apiKey: String(data?.telnyx_api_key || ''),
     fromPhone: String(data?.telnyx_phone_number || ''),
-    connectionId: String(data?.webrtc_connection_id || data?.telnyx_connection_id || ''),
+    connectionId: String(data?.webrtc_connection_id || ''),
     credentialId: String(data?.webrtc_credential_id || ''),
     outboundVoiceProfileId: String(data?.telnyx_outbound_voice_profile_id || ''),
     shopName: String(data?.shop_name || 'Your Auto Shop'),
@@ -43,6 +44,7 @@ async function saveShopConfig(shopId: string, patch: Record<string, unknown>) {
     .from('settings')
     .select('id')
     .eq('shop_id', shopId)
+    .order('updated_at', { ascending: false })
     .limit(1)
     .maybeSingle()
   if (lookupError) throw new Error('Shop settings could not be loaded: ' + lookupError.message)
@@ -213,10 +215,21 @@ async function requireConfig() {
   return { auth, config }
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     const result = await requireConfig()
     if ('response' in result) return result.response
+    const { config } = result
+    if (config.credentialId) {
+      const token = await generateToken(config.apiKey, config.credentialId)
+      return NextResponse.json({ ok: true, token, connectionId: config.connectionId, credentialId: config.credentialId,
+        fromPhone: config.fromPhone, shopName: config.shopName }, { headers: { 'Cache-Control': 'no-store' } })
+    }
+    if (req.nextUrl.searchParams.get('mode') === 'receive') {
+      return NextResponse.json({
+        ok: false, error: 'Add the Telnyx telephony credential for the desk in Settings → Communications, then try again.',
+      }, { status: 409 })
+    }
     const setup = await buildToken(result.config)
     await saveShopConfig(result.auth.shopId, {
       webrtc_connection_id: setup.connectionId,
@@ -230,7 +243,7 @@ export async function GET() {
       credentialId: setup.credentialId,
       fromPhone: result.config.fromPhone,
       shopName: result.config.shopName,
-    })
+    }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
     console.error('[webrtc-token] Error:', error)
     return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : 'WebRTC setup failed' }, { status: 502 })

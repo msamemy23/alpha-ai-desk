@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 // The people and records routes: sign-in, who may do what, and that every read and write is limited to the signed-in shop.
 // These read the files as text, like team-routes.test.mjs, so a careless edit is caught without a database.
 import test from 'node:test'
@@ -5,7 +6,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
-const root = new URL('..', import.meta.url).pathname
+const root = fileURLToPath(new URL('..', import.meta.url))
 
 function walk(dir) {
   if (!existsSync(dir)) return []
@@ -19,7 +20,7 @@ function walk(dir) {
 }
 
 const ROUTE_DIRS = ['timeclock', 'staff', 'customers', 'vehicles'].map(d => join(root, 'src/app/api', d))
-const routes = ROUTE_DIRS.flatMap(walk).map(p => ({ path: p.slice(root.length), src: readFileSync(p, 'utf8').replace(/\r/g, '') }))
+const routes = ROUTE_DIRS.flatMap(walk).map(p => ({ path: p.slice(root.length).replaceAll('\\', '/'), src: readFileSync(p, 'utf8').replace(/\r/g, '') }))
 // Server modules the routes call. Their queries get the same scan.
 const SERVER_LIBS = ['src/lib/timeclock-server.ts', 'src/lib/customers/store.ts', 'src/lib/vehicles/store.ts']
   .filter(p => existsSync(join(root, p))).map(p => ({ path: p, src: readFileSync(join(root, p), 'utf8').replace(/\r/g, '') }))

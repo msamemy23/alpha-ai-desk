@@ -34,7 +34,7 @@ import { fillWarrantyText } from '@/lib/warranty-text'
 import { useShopLogo } from '@/lib/shop-logo'
 import { cleanDecisions, estimateLines, findings, normalizeSections } from '@/lib/dvi'
 import { docWord, isLocked } from './documents/types'
-import { convertEstimate, createDocument, deleteTemplate, docAction, getExtras, getOptions, getSignature, getTemplates, logHistory, nextDocNumber, postPayment, saveDocumentFields, saveTemplate } from './documents/api'
+import { startEstimateJob, convertEstimate, createDocument, deleteTemplate, docAction, getExtras, getOptions, getSignature, getTemplates, logHistory, nextDocNumber, postPayment, saveDocumentFields, saveTemplate } from './documents/api'
 import type { SignatureInfo, Template } from './documents/api'
 import { jobNameOf, jobNames } from '@/lib/doc-lines'
 import type { Line as DocLine } from '@/lib/doc-lines'
@@ -503,8 +503,9 @@ export default function DocumentsPage({ type }: { type: DocType }) {
         }
         if (row) saved = { ...saved, ...row }
       } else if (editing) {
-        const result = await saveDocumentFields(editing, data)
+        const result = await saveDocumentFields(editing, data, form.updated_at)
         if (!result.ok) throw new Error(result.error || 'Save failed')
+        if (result.data?.document) saved = { ...saved, ...result.data.document }
         // After the save worked, the server is told what the document looked like before, so a sent document keeps its
         // earlier version and a line saying what changed. It never blocks or undoes the save.
         if (baseline) { try { void logHistory({ documentId: editing, kind: 'edited', before: JSON.parse(baseline) }) } catch { /* history is a record, not part of the save */ } }
@@ -723,6 +724,23 @@ export default function DocumentsPage({ type }: { type: DocType }) {
   }
 
   /* ---------- convert, duplicate, delete ---------- */
+  const startRepairOrder = async () => {
+    closeSheet()
+    const estimate = await ensureSaved()
+    if (!estimate?.id) return
+    setBusy(true)
+    try {
+      const result = await startEstimateJob(estimate.id)
+      if (!result.ok) throw new Error(result.error)
+      const fresh = await load()
+      const updated = fresh?.find(d => d.id === estimate.id)
+      if (editingRef.current === estimate.id && updated) applyServerPatch(updated)
+      setNotice({ kind: 'ok', text: 'Repair order linked. You can find it on the Jobs page.' })
+    } catch (error) {
+      setNotice({ kind: 'error', text: errText(error, 'Could not start the repair order.') })
+    } finally { setBusy(false) }
+  }
+
   const convertToInvoice = async () => {
     if (!form.id) return
     setBusy(true); setSheetError('')
@@ -976,6 +994,7 @@ export default function DocumentsPage({ type }: { type: DocType }) {
     ] : []),
     ...(!isNew && !formVoid && docType !== 'Estimate' && formOwed > 0 ? [{ key: 'pay', label: 'Record payment', hint: 'Money you already received', icon: 'dollar', onClick: async () => { closeSheet(); const d = await ensureSaved(); if (d) openPay(d) } }] : []),
     ...(!isNew && !formVoid && docType === 'Invoice' && !formLocked ? [{ key: 'plan', label: form.payment_plan?.enabled ? 'Change payment plan' : 'Set up payment plan', hint: 'Split the balance into payments', icon: 'calendar', onClick: async () => { closeSheet(); const d = await ensureSaved(); if (d) openPlan(d) } }] : []),
+    ...(!isNew && docType === 'Estimate' && form.status === 'Approved' && !form.job_id ? [{ key: 'startJob', label: 'Start repair order', hint: 'Carry this approved work to Jobs', icon: 'jobs', onClick: startRepairOrder }] : []),
     ...(!isNew && !formVoid && docType === 'Estimate' ? [{ key: 'convert', label: 'Turn into an invoice', hint: 'Moves it from Estimates to Invoices', icon: 'invoice', onClick: async () => { closeSheet(); const d = await ensureSaved(); if (d) { setSheetError(''); setSheet('convert') } } }] : []),
     ...(((form.parts || []).length + (form.labors || []).length) > 0 ? [{ key: 'template', label: 'Save as a template', hint: 'Reuse these lines on later estimates and invoices', icon: 'list', onClick: () => { setSheetError(''); setSheet('savetemplate') } }] : []),
     ...(!isNew ? [{ key: 'copy', label: `Duplicate ${noun}`, hint: 'Copy the customer, vehicle and lines into a new one', icon: 'copy', onClick: duplicate }] : []),

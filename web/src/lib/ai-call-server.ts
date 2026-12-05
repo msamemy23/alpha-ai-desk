@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { callingConnection } from './calling-connection'
 import { isMissingDbObject } from '@/lib/db-missing'
 import { isSmsOptedOut } from '@/lib/sms-consent'
 import { buildCallPlan, buildFreeCallPlan, checkAiCall, MAX_FIELD, type CallCheck, type CallPlan, type CallReasonId, type CallRequest } from '@/lib/ai-call'
@@ -31,7 +32,7 @@ export async function loadCallShop(db: SupabaseClient, shopId: string): Promise<
   if (error) throw new Error('Shop calling settings could not be loaded')
   const apiKey = String(data?.telnyx_api_key || '')
   const phone = String(data?.telnyx_phone_number || '')
-  const connection = String(data?.telnyx_connection_id || '')
+  const connection = await callingConnection(data || {})
   const config = data?.automation_config && typeof data.automation_config === 'object' ? data.automation_config as Record<string, unknown> : null
   const rules = config && config._rules && typeof config._rules === 'object' ? config._rules as Record<string, unknown> : null
   return {

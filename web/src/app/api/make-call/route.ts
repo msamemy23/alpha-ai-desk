@@ -3,7 +3,7 @@ import { forbidden, getAuthedShop, unauthorized } from '@/lib/api-auth'
 import { getServiceClient } from '@/lib/supabase'
 import { createVoiceClientState } from '@/lib/voice-state'
 import { startDurableCall } from '@/lib/durable-call'
-import { checkCallContext, loadCallContext } from '@/lib/ai-call-server'
+import { checkCallContext, loadCallContext, loadCallShop } from '@/lib/ai-call-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -18,17 +18,12 @@ export async function POST(req: NextRequest) {
     if (!to) return NextResponse.json({ ok: false, error: 'Missing to' }, { status: 400 })
 
     const db = getServiceClient()
-    const { data: settings, error: settingsError } = await db.from('settings')
-      .select('telnyx_api_key,telnyx_phone_number,telnyx_connection_id,timezone')
-      .eq('shop_id', auth.shopId)
-      .maybeSingle()
-    if (settingsError) return NextResponse.json({ ok: false, error: 'Shop calling settings could not be loaded' }, { status: 500 })
-
-    const apiKey = String(settings?.telnyx_api_key || '')
-    const shopPhone = String(settings?.telnyx_phone_number || '')
-    const connectionId = String(settings?.telnyx_connection_id || '')
+    const shop = await loadCallShop(db, auth.shopId)
+    const apiKey = shop.telnyxApiKey
+    const shopPhone = shop.telnyxPhone
+    const connectionId = shop.telnyxConnectionId
     const webhookUrl = `${process.env.NEXT_PUBLIC_APP_URL || req.nextUrl.origin}/api/telnyx-voice-webhook`
-    if (!apiKey || !shopPhone || !connectionId) return NextResponse.json({ ok: false, error: 'Telnyx calling is not configured for this shop' }, { status: 503 })
+    if (!apiKey || !shopPhone || !connectionId) return NextResponse.json({ ok: false, error: 'Check the shop number, Telnyx key and outbound Call Control application in Communications.' }, { status: 503 })
 
     const digits = to.replace(/\D/g, '')
     if (![10, 11].includes(digits.length) || (digits.length === 11 && !digits.startsWith('1'))) {
@@ -40,7 +35,7 @@ export async function POST(req: NextRequest) {
     // do-not-call list or have replied STOP, and nothing is placed outside the shop's calling hours (on the shop's clock and the
     // customer's own). A personal call is the owner dialing and is not held back.
     if (callTask) {
-      const context = await loadCallContext(db, auth.shopId, e164)
+      const context = await loadCallContext(db, auth.shopId, e164, shop)
       const check = checkCallContext(context, e164)
       if (!check.ok) return NextResponse.json({ ok: false, error: check.reason, code: check.code, retry_at: check.retryAt ? check.retryAt.toISOString() : null }, { status: check.status })
     }

@@ -13,7 +13,7 @@ import { isSmsOptedOut } from '@/lib/sms-consent'
 export async function POST(req: NextRequest) {
   const auth = await getAuthedShop()
   if (!auth) return unauthorized()
-  if (auth.role === 'viewer') return forbidden()
+  if (!['owner', 'admin'].includes(auth.role)) return forbidden()
 
   const limited = checkRateLimit(rateLimitKey('phone-test', auth.userId, auth.shopId, req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local'), 3, 60_000)
   if (!limited.ok) return NextResponse.json({ ok: false, error: 'Wait a minute before sending another test.' }, { status: 429 })
@@ -25,6 +25,7 @@ export async function POST(req: NextRequest) {
   const db = getServiceClient()
   const { data, error } = await db.from('settings').select('*').eq('shop_id', auth.shopId).order('updated_at', { ascending: false }).limit(1).maybeSingle()
   if (error) return NextResponse.json({ ok: false, error: 'Your settings could not be loaded.' }, { status: 500 })
+  if (data?.sms_channel === 'manual') return NextResponse.json({ ok: false, error: 'This shop sends texts manually in Google Messages.' }, { status: 409 })
   const gateway = gatewayOf(data)
   if (!gateway) return NextResponse.json({ ok: false, error: 'Fill in the service, its key and the phone number, and save, before sending a test.' }, { status: 409 })
 

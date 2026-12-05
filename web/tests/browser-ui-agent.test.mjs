@@ -308,3 +308,12 @@ test('the sources are the pages Alpha looked at, each once, in order', () => {
   assert.equal(tracked.visited.length, 20)
   assert.equal(tracked.visited[19], 'https://s.example.com/24')
 })
+
+test('browser steps receive both the instruction and the requested findings, and either works alone', () => {
+  const task = ag.browserTask(' Compare brake pads ', ' Price and pickup availability ')
+  assert.equal(task, 'Compare brake pads\nLook for: Price and pickup availability')
+  const run = ag.startRun(1, task, 'https://shop.example.com', 'phone')
+  assert.equal(ag.agentBody(run).goal, task)
+  assert.equal(ag.browserTask('  ', 'pad fitment'), 'pad fitment')
+  assert.equal(ag.browserTask('find a recall', '  '), 'find a recall')
+})

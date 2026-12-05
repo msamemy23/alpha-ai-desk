@@ -1,3 +1,4 @@
+import { shopWorkspace } from '@/lib/browser/workspace'
 import { DEFAULT_BLOCKED } from '@/lib/browser/policy'
 import { saveSettings } from '@/lib/browser/store'
 import { audit, forgetShopRules, loadShopRules, openRoute, problem, readJson, reply } from '@/lib/browser/server'
@@ -24,6 +25,8 @@ export async function GET(req: Request) {
     missing: rules.missing,
     perms: { canAct: caller.canAct, canManage: caller.canManage },
     aiReady,
+    workspaceUrl: caller.canAct ? shopWorkspace(caller.auth.shopId, process.env.ALPHA_BROWSER_SHOP_ID,
+      process.env.ALPHA_BROWSER_WORKSPACE_ORIGIN, process.env.ALPHA_BROWSER_CAST_KEY) : null,
     defaultBlocked: DEFAULT_BLOCKED.map(d => ({ host: d.host, why: d.why })),
   })
 }

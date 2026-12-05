@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
@@ -13,7 +14,7 @@ import { LIST_GROUPS, emptyChoiceTitle, groupCounts, groupLabel, matchesChoice, 
 // row is stamped with the signed-in shop, and nothing on these screens merges or removes a customer.
 // The routes and screens are read as text (like people-routes.test.mjs); the shared import rules run for real.
 
-const root = new URL('..', import.meta.url).pathname
+const root = fileURLToPath(new URL('..', import.meta.url))
 const read = rel => readFileSync(join(root, rel), 'utf8').replace(/\r/g, '')
 const strip = src => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
 const count = (src, re) => (src.match(re) || []).length

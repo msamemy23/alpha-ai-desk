@@ -4504,6 +4504,16 @@ FEATURE TOGGLES (current state):\n- Web Search: ${activeFeatures.search ? 'ON' :
             )}
           </div>
 
+          {input.trim() && !repairOnlyMode && !attachedFile && !photos.length && !photoBusy && !busy && (
+            <div className="mt-2">
+              <button type="button" className="btn btn-secondary btn-sm" disabled={input.trim().length > 1200}
+                onClick={() => router.push('/browser#' + new URLSearchParams({ task: input.trim() }).toString())}>
+                <Icon name="globe" className="h-4 w-4" />Use Alpha’s browser
+              </button>
+              {input.trim().length > 1200 && <p className="form-hint">Browser tasks can contain up to 1,200 characters.</p>}
+            </div>
+          )}
+
           <div className={`mt-2 items-center gap-2 ${keyboardInset ? 'hidden' : 'flex'}`}>
             <button type="button" onClick={toggleTalk} aria-pressed={voiceActive} className={`btn px-3 ${voiceActive ? 'btn-primary' : 'btn-secondary'}`}>
               <Icon name="mic" className="h-5 w-5" />

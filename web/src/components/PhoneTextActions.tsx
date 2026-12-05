@@ -20,8 +20,8 @@ export default function PhoneTextActions({ phone, body, onOpened, title = 'Send 
   const [platform, setPlatform] = useState<Platform | null>(null)
   const [copied, setCopied] = useState(false)
   const [copyFailed, setCopyFailed] = useState(false)
-  // Whether this number asked not to get texts. Unknown (null) never blocks: the owner is still the one pressing Send.
-  const [stopped, setStopped] = useState<boolean | null>(null)
+  const [consent, setConsent] = useState<{ number: string; stopped: boolean | null } | null>(null)
+  const [attempt, setAttempt] = useState(0)
 
   // The browser's own description of the device is only known after the page loads, so nothing is guessed on the server.
   useEffect(() => {
@@ -32,17 +32,18 @@ export default function PhoneTextActions({ phone, body, onOpened, title = 'Send 
   // A customer who texted STOP stays stopped when the owner texts by hand too. Asked of the server, which holds the shop's STOP list.
   const number = dialNumber(phone)
   useEffect(() => {
-    setStopped(null)
+    setConsent(null)
     if (!number) return
     let live = true
     void api<{ optedOut?: boolean; known?: boolean }>('/api/sms-consent', { body: { phone: number } }).then(r => {
-      if (live && r.ok && r.data?.known) setStopped(r.data.optedOut === true)
+      if (live) setConsent({ number, stopped: r.ok && r.data?.known ? r.data.optedOut === true : null })
     })
     return () => { live = false }
-  }, [number])
+  }, [number, attempt])
+  const stopped = consent?.number === number ? consent.stopped : null
 
   const text = body.trim()
-  const ready = Boolean(number) && text.length > 0 && stopped !== true
+  const ready = Boolean(number) && text.length > 0 && stopped === false
   const openable = platform !== null && canOpenMessages(platform)
   const href = platform && ready ? smsHref(phone, body, platform) : ''
 
@@ -61,11 +62,13 @@ export default function PhoneTextActions({ phone, body, onOpened, title = 'Send 
         {(platform === null || openable) && (href
           ? <a className="btn btn-secondary no-underline" href={href} onClick={() => onOpened?.()}><Icon name="send" className="h-5 w-5" />Open in Messages</a>
           : <button type="button" className="btn btn-secondary" disabled><Icon name="send" className="h-5 w-5" />Open in Messages</button>)}
-        <button type="button" className="btn btn-secondary" onClick={() => void copy()} disabled={!text || stopped === true}>
+        <button type="button" className="btn btn-secondary" onClick={() => void copy()} disabled={!ready}>
           <Icon name="copy" className="h-5 w-5" />{copied ? 'Copied' : 'Copy the text'}
         </button>
       </div>
-      {!ready && stopped !== true && <p className="mt-2 text-[0.8125rem] text-text-secondary">{dialNumber(phone) ? 'Write the message first.' : 'Pick a customer or enter a full phone number first.'}</p>}
+      {ready && (platform === 'other' || platform === 'mac' || platform === 'ios') && <a className="btn btn-secondary mt-2" href="https://messages.google.com/web/" target="_blank" rel="noopener noreferrer">Open Google Messages</a>}
+      {number && stopped === null && <p role="status" className="form-hint">{consent?.number === number ? <>Text preference unavailable. <button type="button" onClick={() => setAttempt(n => n + 1)}>Check again</button></> : 'Checking text preference…'}</p>}
+      {(!number || !text) && stopped !== true && <p className="mt-2 text-[0.8125rem] text-text-secondary">{dialNumber(phone) ? 'Write the message first.' : 'Pick a customer or enter a full phone number first.'}</p>}
       {copied && <p role="status" className="mt-2 flex items-center gap-2 text-[0.875rem] text-green"><Icon name="check" className="h-4 w-4 shrink-0" />Text copied. Paste it into Messages.</p>}
       {copyFailed && <p role="alert" className="form-error">Copying did not work here. Press and hold the message to copy it.</p>}
     </div>

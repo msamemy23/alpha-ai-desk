@@ -14,6 +14,7 @@ export interface SettingsPayload {
   /** Which saved parts need the one-time setup before they can work. */
   missing: { settings: boolean; rules: boolean; bookmarks: boolean }
   perms: { canAct: boolean; canManage: boolean }
+  workspaceUrl?: string | null
   aiReady: boolean
   defaultBlocked: DefaultBlockRow[]
 }
@@ -55,6 +56,7 @@ export function cleanSettingsPayload(raw: unknown): SettingsPayload {
     settings, rules, bookmarks,
     missing: { settings: missing.settings === true, rules: missing.rules === true, bookmarks: missing.bookmarks === true },
     perms: { canAct: perms.canAct !== false, canManage: perms.canManage === true },
+    workspaceUrl: typeof o.workspaceUrl === 'string' && /^https:\/\/[a-z0-9.-]+(?::[0-9]+)?\/#\/cast\/[a-z0-9_-]+$/i.test(o.workspaceUrl) ? o.workspaceUrl : null,
     aiReady: o.aiReady === true,
     defaultBlocked,
   }

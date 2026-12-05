@@ -2,12 +2,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
-const share = readFileSync(new URL('../src/app/api/inspection/share/route.ts', import.meta.url), 'utf8')
-const pub = readFileSync(new URL('../src/app/api/inspection/public/route.ts', import.meta.url), 'utf8')
-const middleware = readFileSync(new URL('../src/middleware.ts', import.meta.url), 'utf8')
-const customerPage = readFileSync(new URL('../src/app/inspection/[token]/page.tsx', import.meta.url), 'utf8')
-const layout = readFileSync(new URL('../src/app/inspection/[token]/layout.tsx', import.meta.url), 'utf8')
-const migration = readFileSync(new URL('../../supabase/migrations/036_dvi_customer_link.sql', import.meta.url), 'utf8')
+const share = readFileSync(new URL('../src/app/api/inspection/share/route.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
+const pub = readFileSync(new URL('../src/app/api/inspection/public/route.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
+const middleware = readFileSync(new URL('../src/middleware.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
+const customerPage = readFileSync(new URL('../src/app/inspection/[token]/page.tsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
+const layout = readFileSync(new URL('../src/app/inspection/[token]/layout.tsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
+const migration = readFileSync(new URL('../../supabase/migrations/036_dvi_customer_link.sql', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
 const lines = src => src.split('\n').map((text, i) => ({ text, n: i + 1 }))
 
 test('making or turning off a link needs a signed-in, non-viewer user', () => {

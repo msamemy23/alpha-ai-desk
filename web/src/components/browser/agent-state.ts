@@ -229,6 +229,14 @@ export function startChoices(current: { url: string; label: string } | null, qui
   return list
 }
 
+/** Keep the task and its requested findings together on every browser step. */
+export function browserTask(instruction: string, findings: string): string {
+  const task = instruction.trim()
+  const target = findings.trim()
+  if (!task || !target) return task || target
+  return `${task}\nLook for: ${target}`
+}
+
 export function startUrlFor(choice: StartChoice, goal: string): string {
   return choice.url || searchStartUrl(goal)
 }

@@ -31,7 +31,7 @@ export interface PhoneGateway {
 export type TextChannel =
   | { kind: 'telnyx'; apiKey: string; from: string; messagingProfileId: string }
   | { kind: 'phone'; gateway: PhoneGateway; from: string }
-  | { kind: 'none'; why: 'not_set_up' | 'phone_incomplete'; message: string }
+  | { kind: 'none'; why: 'not_set_up' | 'phone_incomplete' | 'manual'; message: string }
 
 type Row = Record<string, unknown> | null | undefined
 
@@ -63,6 +63,7 @@ export function choseOwnPhone(row: Row): boolean {
 }
 
 export function channelOf(row: Row): TextChannel {
+  if (row?.sms_channel === 'manual') return { kind: 'none', why: 'manual', message: 'Open Google Messages to review and send this draft.' }
   if (choseOwnPhone(row)) {
     const gateway = gatewayOf(row)
     // Chosen but unfinished never falls back to Telnyx: a text must not leave from a different number than the owner picked.
@@ -103,7 +104,7 @@ export function canSendPictures(row: Row): boolean {
  * shop would lose the number its customers know. They need the shop number (Telnyx). One-to-one texts and service messages are fine.
  */
 export function allowsBulk(row: Row): boolean {
-  return channelOf(row).kind !== 'phone'
+  return row?.sms_channel !== 'manual' && channelOf(row).kind !== 'phone'
 }
 
 export const PHONE_NO_PICTURES_MESSAGE = 'Pictures cannot go through your own phone. Send them from the shop number, or send the text without the picture.'

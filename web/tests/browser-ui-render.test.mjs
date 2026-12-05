@@ -319,7 +319,9 @@ const ask = (run, over = {}) => draw(h(AskPanel, {
 
 test('Ask Alpha starts with a box for the question, where to start, and what it will and will not do', () => {
   const html = ask(null)
-  assert.match(html, /What should Alpha look up\?/)
+  assert.match(html, /What should Alpha do\?/)
+  assert.match(html, /What should Alpha look for\?/)
+  assert.match(html, /Run browser task/)
   assert.match(html, /Start from/)
   assert.match(html, /This page: Parts/)
   assert.match(html, /Search the web/)
@@ -349,7 +351,7 @@ test('while Alpha works every step is listed, the picture of what it sees is ope
   assert.match(html, />Stop</)
   assert.match(html, /<details open=""/)
   assert.match(html, /Hide what Alpha sees/)
-  assert.doesNotMatch(html, /What should Alpha look up\?/)
+  assert.doesNotMatch(html, /What should Alpha do\?/)
 })
 
 test('a send, a purchase or a download stops at the approval card with Stop still there', () => {
@@ -499,15 +501,32 @@ test('the tools for a page: Copy, Ask Alpha about this, Look up with Alpha, Save
   assert.equal(draw(h(PageTools, { hasText: true, url: 'javascript:alert(1)', canSave: true, saving: false, aiEnabled: true, onCopy() {}, onAskAbout() {}, onLookUp() {}, onSave() {} })).includes('javascript:'), false)
 })
 
+test('the full Chrome surface stays inside Alpha and only loads a configured workspace', async () => {
+  const FullBrowser = await dir('FullBrowser.tsx')
+  const props = { url: 'https://browser.example.com/#/cast/shop', loading:false, failed:false, canManage:true, retry(){} }
+  const html = draw(h(FullBrowser, props))
+  assert.match(html, /<iframe[^>]+src="https:\/\/browser.example.com\/#\/cast\/shop"/)
+  assert.match(html, /Interactive shop Chrome browser/)
+  assert.match(html, /Toggle full screen/)
+  assert.doesNotMatch(html, /target="_blank"|download=/)
+  assert.doesNotMatch(draw(h(FullBrowser,{...props,url:null})), /<iframe/)
+  assert.match(draw(h(FullBrowser, { ...props, failed: true })), /<iframe/)
+  assert.doesNotMatch(draw(h(FullBrowser, { ...props, failed: true, url: null })), /<iframe/)
+  assert.doesNotMatch(draw(h(FullBrowser,{...props,url:'https://supplier.example.com/application'})), /<iframe/)
+  const opened = draw(h(FullBrowser,{...props,website:'https://supplier.example.com/application'}))
+  assert.match(opened, /src="https:\/\/browser.example.com\/#\/cast\/shop\?kasm_url=https%3A%2F%2Fsupplier.example.com%2Fapplication"/)
+})
+
 test('the Browser screen draws as a new tab with everything reachable, with no sign of a crash', () => {
   const html = draw(h(BrowserScreen))
   assert.match(html, /<h1[^>]*>Browser<\/h1>/)
   assert.match(html, /Activity/)
+  assert.match(html, /Full browser/)
   assert.match(html, /Settings/)
   assert.match(html, /Browse/)
   assert.match(html, /Ask Alpha/)
   assert.match(html, /Type a web address or search/)
-  assert.match(html, /Look things up on public websites/)
+  assert.match(html, /give Alpha a research task/)
   assert.doesNotMatch(html, DATABASE_WORDS)
   const page = draw(h(BrowserPage))
   assert.match(page, /Browser/)
@@ -533,7 +552,8 @@ test('the screen follows the house design rules: tokens only, no emoji, no upper
 
 test('nothing from a website is ever put into the page as markup, and only the one api file talks to the server', () => {
   for (const [name, text] of sources) {
-    assert.doesNotMatch(text, /dangerouslySetInnerHTML|\.innerHTML\b|document\.write|\beval\(|new Function\(|<iframe/, name)
+    assert.doesNotMatch(text, /dangerouslySetInnerHTML|\.innerHTML\b|document\.write|\beval\(|new Function\(/, name)
+    if (name !== 'FullBrowser.tsx') assert.doesNotMatch(text, /<iframe/, name)
     if (name !== 'api.ts') assert.doesNotMatch(text, /\bfetch\(/, name)
   }
 })

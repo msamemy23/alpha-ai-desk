@@ -82,13 +82,15 @@ export async function GET() {
   }
 
   if (error) return fail('Shop settings could not be loaded', 500)
-  return NextResponse.json({ ok: true, settings: data ? publicSettings(data as unknown as Record<string, unknown>, { shopId: auth.shopId, phoneReady }) : null })
+  const settings = data ? publicSettings(data as unknown as Record<string, unknown>, { shopId: auth.shopId, phoneReady }) : null
+  if (settings && !['owner', 'admin'].includes(auth.role)) delete settings.phone_gateway_secret
+  return NextResponse.json({ ok: true, settings })
 }
 
 export async function POST(req: NextRequest) {
   const auth = await getAuthedShop()
   if (!auth) return unauthorized()
-  if (auth.role === 'viewer') return forbidden()
+  if (!['owner', 'admin'].includes(auth.role)) return forbidden()
 
   const body = await req.json().catch(() => null) as Record<string, unknown> | null
   if (!body || Array.isArray(body)) return fail('Settings must be an object')
